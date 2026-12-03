@@ -1,0 +1,239 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque/index.css";
+@import "@fontsource-variable/dm-sans/index.css";
+/* Wordmark only: Fraunces italic with its soft, "wonky" letterforms (all axes). */
+@import "@fontsource-variable/fraunces/full-italic.css";
+
+/* Dark mode follows the `dark` class on <html> (set by the theme toggle), not the OS setting. */
+/* The accent colour follows `data-accent` on <html> (Settings → Accent colour). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * neiro design tokens.
+ * Daylight: warm paper, deep plum ink, one tangerine accent graded in tones.
+ * After Hours: matte black (neutral charcoals), warm off-white type, same tangerine.
+ */
+/* Accent presets: base, darker/lighter grades, text-on-accent, accent text and tints per theme, chart colour.
+   All pass WCAG contrast in both themes (text 4.5:1, chart marks 3:1). */
+:root {
+  --a: #ff7a45; --a-strong: #e8572a; --a-soft: #ffa47f; --a-on: #1f1622; --a-chart: #e8572a;
+  --a-ink-light: #c2410c; --a-ink-dark: #ff9466; --a-tint-light: #ffede4; --a-tint-dark: #2b1f19;
+}
+:root[data-accent="rose"] {
+  --a: #ff5c7a; --a-strong: #e23a5c; --a-soft: #ff91a6; --a-on: #1f1622; --a-chart: #e23a5c;
+  --a-ink-light: #be123c; --a-ink-dark: #ff8da2; --a-tint-light: #ffe4ea; --a-tint-dark: #2e1a20;
+}
+:root[data-accent="violet"] {
+  --a: #9d7bff; --a-strong: #7c4dff; --a-soft: #c3aeff; --a-on: #140f24; --a-chart: #8b5cf6;
+  --a-ink-light: #6d28d9; --a-ink-dark: #b9a2ff; --a-tint-light: #efe9ff; --a-tint-dark: #211c33;
+}
+:root[data-accent="ocean"] {
+  --a: #4c8dff; --a-strong: #2f6fe8; --a-soft: #93bbff; --a-on: #0b1530; --a-chart: #3b7bf0;
+  --a-ink-light: #1d4ed8; --a-ink-dark: #8ab4ff; --a-tint-light: #e5eeff; --a-tint-dark: #18202f;
+}
+:root[data-accent="mint"] {
+  --a: #2fcb8f; --a-strong: #13a86f; --a-soft: #7fe3bb; --a-on: #06241a; --a-chart: #16a774;
+  --a-ink-light: #047857; --a-ink-dark: #5ee0ac; --a-tint-light: #ddf7ec; --a-tint-dark: #15261f;
+}
+:root[data-accent="sunflower"] {
+  --a: #ffc23d; --a-strong: #e5a100; --a-soft: #ffda80; --a-on: #2a1d00; --a-chart: #b07a00;
+  --a-ink-light: #a15c07; --a-ink-dark: #ffd166; --a-tint-light: #fff3d1; --a-tint-dark: #2b2414;
+}
+
+:root {
+  --c-base: #faf6ef;      /* page */
+  --c-surface: #ffffff;   /* cards, dock */
+  --c-elevated: #ffffff;  /* menus, dialogs */
+  --c-hover: #f3ece2;
+  --c-line: #e8dfd3;      /* hairline borders */
+  --c-ink: #241a2e;       /* main text */
+  --c-muted: #6e6577;     /* secondary text */
+  --c-accent-ink: var(--a-ink-light);  /* accent-coloured text (passes contrast on paper) */
+  --c-accent-tint: var(--a-tint-light);
+  --c-hero: #2b1b3d;      /* "On the deck" card */
+  --c-hero-deco: #3a2752;
+  --c-hero-ink: #fbf4ec;
+  --c-hero-muted: #d9cbe6;
+  --c-hero-line: #6c5a82;
+  --c-stage: #e9e2ff;     /* turntable backdrop */
+  --c-lyric: #ffe9a8;
+  --c-lyric-ink: #3d2e00;
+  --c-lyric-muted: #6b5300;
+  --c-wave-off: #e3d9cb;
+  --c-overlay: rgb(36 26 46 / 0.45);
+  --shadow-card: 0 8px 24px rgb(43 27 61 / 0.06);
+  --shadow-float: 0 14px 34px rgb(43 27 61 / 0.14);
+  --hero-border: 2px solid #241a2e;
+  --play-border: 2px solid #241a2e;
+  --play-shadow: 2px 2px 0 #241a2e;
+  color-scheme: light;
+}
+
+.dark {
+  --c-base: #141414;
+  --c-surface: #1c1c1c;
+  --c-elevated: #232323;
+  --c-hover: #262626;
+  --c-line: #2a2a2a;
+  --c-ink: #edeae4;
+  --c-muted: #a19d96;
+  --c-accent-ink: var(--a-ink-dark);
+  --c-accent-tint: var(--a-tint-dark);
+  --c-hero: #1e1e1e;
+  --c-hero-deco: #262626;
+  --c-hero-ink: #edeae4;
+  --c-hero-muted: #a19d96;
+  --c-hero-line: #4a4a4a;
+  --c-stage: #1e1e1e;
+  --c-lyric: #1e1e1e;
+  --c-lyric-ink: #edeae4;
+  --c-lyric-muted: #a19d96;
+  --c-wave-off: #333333;
+  --c-overlay: rgb(0 0 0 / 0.6);
+  --shadow-card: none;
+  --shadow-float: 0 14px 34px rgb(0 0 0 / 0.5);
+  --hero-border: 1px solid #333333;
+  --play-border: 0;
+  --play-shadow: none;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-page: var(--c-base);
+  --color-surface: var(--c-surface);
+  --color-elevated: var(--c-elevated);
+  --color-hover: var(--c-hover);
+  --color-line: var(--c-line);
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-accent-ink: var(--c-accent-ink);
+  --color-accent-tint: var(--c-accent-tint);
+  --color-hero: var(--c-hero);
+  --color-hero-deco: var(--c-hero-deco);
+  --color-hero-ink: var(--c-hero-ink);
+  --color-hero-muted: var(--c-hero-muted);
+  --color-hero-line: var(--c-hero-line);
+  --color-stage: var(--c-stage);
+  --color-lyric: var(--c-lyric);
+  --color-lyric-ink: var(--c-lyric-ink);
+  --color-lyric-muted: var(--c-lyric-muted);
+  --color-wave-off: var(--c-wave-off);
+  --color-overlay: var(--c-overlay);
+  --color-accent: var(--a);
+  --color-accent-strong: var(--a-strong);
+  --color-accent-soft: var(--a-soft);
+  --color-on-accent: var(--a-on);
+}
+
+@theme {
+  --color-plum: #2b1b3d;
+  /* Pastel supports (with their readable text tones) */
+  --color-peach: #ffdccb;
+  --color-peach-ink: #8a2e0b;
+  --color-lilac: #e9e2ff;
+  --color-lilac-ink: #3b2a8c;
+  --color-butter: #ffe9a8;
+  --color-butter-ink: #5a4300;
+  --color-sage: #d8eedc;
+  --color-sage-ink: #1f5c38;
+
+  --font-sans: "DM Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body {
+  @apply bg-page text-ink antialiased;
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+h1, h2, h3, .font-display { font-family: var(--font-display); }
+
+/* The neiro wordmark: soft, flowing italic, like the script on a record label. */
+.wordmark {
+  font-family: "Fraunces Variable", Georgia, serif;
+  font-style: italic;
+  font-weight: 600;
+  font-variation-settings: "SOFT" 100, "WONK" 1, "opsz" 72;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.wordmark-kanji {
+  font-family: "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", "Yu Gothic", sans-serif;
+  letter-spacing: 0.2em;
+}
+
+* { scrollbar-width: thin; scrollbar-color: var(--c-line) transparent; }
+::selection { background: var(--a-tint-light); color: #241a2e; }
+
+/* Signature treatments: only the hero card and Play buttons get the bold outline. */
+.hero-card { border: var(--hero-border); box-shadow: 5px 5px 0 var(--a); }
+.play-btn { border: var(--play-border); box-shadow: var(--play-shadow); }
+.card { background: var(--c-surface); border: 1px solid var(--c-line); box-shadow: var(--shadow-card); }
+.float { box-shadow: var(--shadow-float); }
+
+/* Vinyl grooves */
+.grooves {
+  border-radius: 9999px;
+  background: repeating-radial-gradient(circle, #121014 0 2px, #222024 2px 3.5px);
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 4s linear infinite; }
+.spin.paused { animation-play-state: paused; }
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+.page-enter { animation: fade-up 220ms ease-out both; }
+
+@utility input {
+  @apply w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted/70 outline-none transition-colors focus:border-accent;
+}
+
+/* Equaliser bars marking the playing song */
+.playing-bars > span {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  animation: eq 0.9s ease-in-out infinite alternate;
+}
+.playing-bars > span:nth-child(1) { animation-delay: -0.2s; }
+.playing-bars > span:nth-child(2) { animation-delay: -0.6s; }
+.playing-bars > span:nth-child(3) { animation-delay: -0.4s; }
+.playing-bars > span:nth-child(4) { animation-delay: -0.8s; }
+.playing-bars.paused > span { animation-play-state: paused; }
+@keyframes eq {
+  0% { height: 20%; }
+  100% { height: 100%; }
+}
+
+@keyframes slide-up {
+  from { transform: translateY(100%); }
+  to   { transform: none; }
+}
+.slide-up { animation: slide-up 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* Vertical equaliser sliders */
+.eq-slider {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 1.5rem;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.eq-slider::-webkit-slider-runnable-track { width: 4px; border-radius: 9999px; background: var(--c-line); }
+.eq-slider::-moz-range-track { width: 4px; border-radius: 9999px; background: var(--c-line); }
+.eq-slider::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-left: -6px; border-radius: 9999px; background: var(--color-accent); box-shadow: 0 1px 4px rgb(0 0 0 / 0.3); }
+.eq-slider::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 9999px; background: var(--color-accent); }
+
+@media (display-mode: standalone) {
+  html, body { overscroll-behavior: none; }
+}
+button { -webkit-user-select: none; user-select: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spin, .playing-bars > span, .page-enter, .slide-up { animation: none !important; }
+}
