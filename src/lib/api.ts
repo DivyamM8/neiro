@@ -23,23 +23,24 @@ export async function api<T>(path: string, init?: Omit<RequestInit, "body"> & { 
   return res.json() as Promise<T>;
 }
 
-/** Multipart upload with progress reporting (fetch can't report upload progress). */
-export function uploadForm<T>(path: string, form: FormData, onProgress: (fraction: number) => void): Promise<T> {
+/** Sends a file as the raw request body (no multipart), reporting upload progress. */
+export function uploadRaw<T>(path: string, file: Blob, onProgress?: (fraction: number) => void): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `/api${path}`);
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.open("PUT", `/api${path}`);
+    if (file.type) xhr.setRequestHeader("Content-Type", file.type);
+    if (onProgress) xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onload = () => {
       let body: { error?: string } = {};
       try {
         body = JSON.parse(xhr.responseText);
       } catch {
-        /* non-JSON response */
+        /* non-JSON response, e.g. a Cloudflare error page */
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(body as T);
       else reject(new ApiError(body.error ?? `Upload failed (${xhr.status})`, xhr.status));
     };
     xhr.onerror = () => reject(new ApiError("Network error during upload", 0));
-    xhr.send(form);
+    xhr.send(file);
   });
 }

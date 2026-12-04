@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertIcon, CheckIcon, CloseIcon, MusicIcon, UploadIcon } from "../components/icons.tsx";
-import { uploadForm } from "../lib/api.ts";
+import { uploadRaw } from "../lib/api.ts";
 import { formatDuration, plural } from "../lib/format.ts";
 import { useInvalidateLibrary, useSongs } from "../lib/queries.ts";
 import { useIsAdmin, useSite } from "../lib/auth.tsx";
@@ -91,14 +91,17 @@ export function Upload() {
 
   async function uploadOne(it: Item) {
     const meta = it.meta!;
-    const form = new FormData();
-    form.append("file", it.file);
-    if (meta.cover) form.append("cover", meta.cover, "cover");
-    const { cover: _cover, ...fields } = meta;
-    form.append("meta", JSON.stringify(fields));
+    const { cover, ...fields } = meta;
+    const ext = it.file.name.split(".").pop()?.toLowerCase() ?? "";
     patch(it.key, { status: "uploading", progress: 0, error: undefined });
     try {
-      const { id } = await uploadForm<{ id: number }>("/songs", form, (progress) => patch(it.key, { progress }));
+      // Audio streams straight to storage; artwork and details follow as small requests.
+      const { key: fileKey } = await uploadRaw<{ key: string }>(`/songs/file?ext=${encodeURIComponent(ext)}`, it.file, (progress) => patch(it.key, { progress: progress * 0.97 }));
+      const coverKey = cover ? await uploadRaw<{ key: string }>("/songs/cover", cover).then((r) => r.key).catch(() => null) : null;
+      const { id } = await api<{ id: number }>("/songs", {
+        method: "POST",
+        json: { fileKey, coverKey, meta: { ...fields, title: fields.title || it.file.name.replace(/\.[^.]+$/, "") } },
+      });
       patch(it.key, { status: "done", progress: 1 });
       // No lyrics in the file: look them up online straight away.
       if (!meta.lyrics) {

@@ -36,11 +36,14 @@ export type AdminPlaylist = {
 };
 export type AdminPlaylistDetail = Omit<AdminPlaylist, "song_count" | "total_duration" | "cover"> & { songs: (Song & { entry_id: number; added_at: number })[] };
 
+/** Auto-refresh for lists (paused while the tab is hidden). */
+const LIVE = 60_000;
+
 export const useOverview = () => useQuery({ queryKey: ["admin", "overview"], queryFn: () => api<Overview>("/admin/overview") });
-export const useAdminSongs = () => useQuery({ queryKey: ["admin", "songs"], queryFn: () => api<AdminSong[]>("/admin/songs") });
-export const useMembers = () => useQuery({ queryKey: ["admin", "members"], queryFn: () => api<Member[]>("/admin/members") });
-export const useMember = (id: string) => useQuery({ queryKey: ["admin", "member", id], queryFn: () => api<MemberDetail>(`/admin/members/${id}`) });
-export const useAdminPlaylists = () => useQuery({ queryKey: ["admin", "playlists"], queryFn: () => api<AdminPlaylist[]>("/admin/playlists") });
+export const useAdminSongs = () => useQuery({ queryKey: ["admin", "songs"], queryFn: () => api<AdminSong[]>("/admin/songs"), refetchInterval: LIVE });
+export const useMembers = () => useQuery({ queryKey: ["admin", "members"], queryFn: () => api<Member[]>("/admin/members"), refetchInterval: LIVE });
+export const useMember = (id: string) => useQuery({ queryKey: ["admin", "member", id], queryFn: () => api<MemberDetail>(`/admin/members/${id}`), refetchInterval: LIVE });
+export const useAdminPlaylists = () => useQuery({ queryKey: ["admin", "playlists"], queryFn: () => api<AdminPlaylist[]>("/admin/playlists"), refetchInterval: LIVE });
 export const useAdminPlaylist = (id: string) =>
   useQuery({ queryKey: ["admin", "playlist", id], queryFn: () => api<AdminPlaylistDetail>(`/admin/playlists/${id}`) });
 
@@ -136,7 +139,7 @@ const tz = () => -new Date().getTimezoneOffset();
 export const useDashboard = (range: number) =>
   useQuery({ queryKey: ["admin", "dashboard", range], queryFn: () => api<Dashboard>(`/admin/dashboard?range=${range}&tz=${tz()}`), refetchInterval: 60_000 });
 export const useSecurity = () => useQuery({ queryKey: ["admin", "security"], queryFn: () => api<Security>("/admin/security"), refetchInterval: 30_000 });
-export const useHealth = () => useQuery({ queryKey: ["admin", "health"], queryFn: () => api<Health>("/admin/health"), staleTime: 30_000 });
+export const useHealth = () => useQuery({ queryKey: ["admin", "health"], queryFn: () => api<Health>("/admin/health"), staleTime: 30_000, refetchInterval: 5 * 60_000 });
 export const useSiteSettings = () => useQuery({ queryKey: ["admin", "settings"], queryFn: () => api<SiteSettings>("/admin/settings") });
 
 export function useSaveSettings() {

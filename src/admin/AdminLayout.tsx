@@ -8,6 +8,7 @@ import { useLogout, useUser } from "../lib/auth.tsx";
 import { reset as resetPlayer } from "../player/engine.ts";
 import { useSiteSettings } from "./data.ts";
 import { stopPreview } from "./previewAudio.ts";
+import { RefreshButton } from "./RefreshButton.tsx";
 import { Dot } from "./ui.tsx";
 
 const GROUPS: { label: string; items: { to: string; label: string; icon: (p: React.SVGProps<SVGSVGElement>) => React.ReactNode; end?: boolean }[] }[] = [
@@ -150,6 +151,7 @@ export function AdminLayout() {
             <span className="truncate font-semibold">{page}</span>
           </div>
           <div className="ml-auto flex items-center gap-2">
+            <RefreshButton />
             <span className="console-mono hidden rounded-md border border-line px-2 py-1 text-[11px] text-muted lg:inline">{isLocal ? "LOCAL" : "PRODUCTION"} · {window.location.host}</span>
             <span className={`flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-semibold ${status.tone === "ok" ? "border-[#3fb950]/30 status-ok" : "border-[#d29922]/40 status-warn"}`}>
               <Dot tone={status.tone} /> {status.text}

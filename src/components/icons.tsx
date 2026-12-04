@@ -29,6 +29,7 @@ export const DiscIcon = (p: P) => (<svg {...base} {...p}><circle cx="12" cy="12"
 export const TagIcon = (p: P) => (<svg {...base} {...p}><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z" /><circle cx="7.5" cy="7.5" r="1.5" /></svg>);
 export const PauseIcon = (p: P) => (<svg {...base} fill="currentColor" stroke="none" {...p}><rect x="6" y="4.5" width="4" height="15" rx="1.2" /><rect x="14" y="4.5" width="4" height="15" rx="1.2" /></svg>);
 export const RepeatOneIcon = (p: P) => (<svg {...base} {...p}><path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /><path d="M11 10h1.5v5" strokeWidth="1.8" /></svg>);
+export const RefreshIcon = (p: P) => (<svg {...base} {...p}><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>);
 export const MuteIcon = (p: P) => (<svg {...base} {...p}><path d="M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6" /></svg>);
 export const VolumeLowIcon = (p: P) => (<svg {...base} {...p}><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7" /></svg>);
 export const QueueIcon = (p: P) => (<svg {...base} {...p}><path d="M3 6h13M3 12h9M3 18h9M16 12v7.5M16 19.5a2 2 0 1 1-2-2h2M16 12l5-1.5" /></svg>);

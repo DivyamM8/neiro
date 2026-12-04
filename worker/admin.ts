@@ -68,18 +68,6 @@ const int = (v: unknown, min: number, max: number) => {
   return Number.isFinite(n) && n >= min && n <= max ? Math.trunc(n) : null;
 };
 
-/** Stores a cover image under a content hash, so identical artwork is only kept once. */
-async function storeCover(bucket: R2Bucket, cover: File) {
-  const ext = IMAGE_EXT[cover.type];
-  if (!ext || cover.size > MAX_COVER) return null;
-  const bytes = await cover.arrayBuffer();
-  const key = `covers/${await sha256Hex(bytes)}.${ext}`;
-  if (!(await bucket.head(key))) {
-    await bucket.put(key, bytes, { httpMetadata: { contentType: cover.type } });
-  }
-  return key;
-}
-
 /** Resolves artist/album names to IDs, creating them as needed. */
 async function resolveCatalogue(db: D1Database, meta: SongMeta) {
   const artistName = str(meta.artist) || UNKNOWN_ARTIST;
@@ -93,43 +81,74 @@ async function resolveCatalogue(db: D1Database, meta: SongMeta) {
   return { artistId, album };
 }
 
-songs.post("/songs", async (c) => {
-  const form = await c.req.formData();
-  const file = form.get("file");
-  if (!(file instanceof File)) return c.json({ error: "No audio file" }, 400);
+// Uploading is three small steps so the Worker never has to read a whole audio file
+// (the free plan allows ~10 ms of CPU per request; parsing a multipart body of a big
+// song blows past that). The browser streams the raw file straight into R2, sends the
+// artwork the same way, then registers the song with a small JSON request.
 
-  // Site controls from the admin console.
-  const site = await getSettings(c.env.DB);
-  const isAdmin = c.get("user").role === "admin";
-  if (!site.uploadsOpen && !isAdmin) return c.json({ error: "Uploads are paused by the admin right now." }, 403);
-  if (file.size > site.maxUploadMb * 1024 * 1024) return c.json({ error: `File is larger than ${site.maxUploadMb} MB` }, 413);
-  const used = await c.env.DB.prepare("SELECT COALESCE(SUM(file_size), 0) AS b FROM songs").first<number>("b");
-  if ((used ?? 0) + file.size > site.storageLimitGb * 1024 ** 3)
-    return c.json({ error: "The library is full (storage limit reached). Ask the admin to make some room." }, 507);
+const AUDIO_KEY = /^audio\/[0-9a-f-]{36}\.([a-z0-9]+)$/;
+const COVER_KEY = /^covers\/[0-9a-f]{64}\.(jpg|png|webp|gif)$/;
 
-  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+/** Step 1: PUT the raw audio file. Streams into R2; returns its key. */
+songs.put("/songs/file", async (c) => {
+  const ext = (c.req.query("ext") ?? "").toLowerCase();
   const mime = AUDIO_EXT[ext];
   if (!mime) return c.json({ error: `Unsupported file type .${ext}` }, 400);
-  if (file.size > MAX_AUDIO) return c.json({ error: "File is larger than 100 MB" }, 413);
+  const size = Number(c.req.header("content-length"));
+  if (!Number.isFinite(size) || size <= 0) return c.json({ error: "Missing file size" }, 411);
 
-  let meta: SongMeta;
-  try {
-    meta = JSON.parse(String(form.get("meta") ?? "{}"));
-  } catch {
-    return c.json({ error: "Invalid metadata" }, 400);
-  }
-  const title = str(meta.title) || file.name.replace(/\.[^.]+$/, "");
+  const site = await getSettings(c.env.DB);
+  const user = c.get("user");
+  if (!site.uploadsOpen && user.role !== "admin") return c.json({ error: "Uploads are paused by the admin right now." }, 403);
+  const max = Math.min(site.maxUploadMb * 1024 * 1024, MAX_AUDIO);
+  if (size > max) return c.json({ error: `File is larger than ${Math.round(max / 1048576)} MB` }, 413);
+  const used = await c.env.DB.prepare("SELECT COALESCE(SUM(file_size), 0) AS b FROM songs").first<number>("b");
+  if ((used ?? 0) + size > site.storageLimitGb * 1024 ** 3)
+    return c.json({ error: "The library is full (storage limit reached). Ask the admin to make some room." }, 507);
 
-  const cover = form.get("cover");
-  const coverKey = cover instanceof File ? await storeCover(c.env.MUSIC, cover) : null;
+  const body = c.req.raw.body;
+  if (!body) return c.json({ error: "No audio file" }, 400);
+  const key = `audio/${crypto.randomUUID()}.${ext}`;
+  await c.env.MUSIC.put(key, body, { httpMetadata: { contentType: mime }, customMetadata: { uploader: String(user.id) } });
+  return c.json({ key }, 201);
+});
 
-  const fileKey = `audio/${crypto.randomUUID()}.${ext}`;
-  await c.env.MUSIC.put(fileKey, file, { httpMetadata: { contentType: mime } });
+/** Step 2 (optional): PUT the artwork. Small, so it's read and de-duplicated by hash. */
+songs.put("/songs/cover", async (c) => {
+  const type = c.req.header("content-type") ?? "";
+  const ext = IMAGE_EXT[type];
+  const size = Number(c.req.header("content-length"));
+  if (!ext) return c.json({ error: "Unsupported image type" }, 400);
+  if (!Number.isFinite(size) || size <= 0 || size > MAX_COVER) return c.json({ error: "Artwork too large" }, 413);
+  const bytes = await c.req.arrayBuffer();
+  if (bytes.byteLength > MAX_COVER) return c.json({ error: "Artwork too large" }, 413);
+  const key = `covers/${await sha256Hex(bytes)}.${ext}`;
+  if (!(await c.env.MUSIC.head(key))) await c.env.MUSIC.put(key, bytes, { httpMetadata: { contentType: type } });
+  return c.json({ key }, 201);
+});
 
+/** Step 3: register the uploaded file as a song. */
+songs.post("/songs", async (c) => {
+  const body = await c.req.json<{ fileKey?: unknown; coverKey?: unknown; meta?: SongMeta }>().catch(() => null);
+  if (!body) return c.json({ error: "Invalid request" }, 400);
+  const fileKey = typeof body.fileKey === "string" ? body.fileKey : "";
+  const m = AUDIO_KEY.exec(fileKey);
+  if (!m || !AUDIO_EXT[m[1]]) return c.json({ error: "Invalid file" }, 400);
+  const coverKey = typeof body.coverKey === "string" && COVER_KEY.test(body.coverKey) ? body.coverKey : null;
+  const meta: SongMeta = body.meta && typeof body.meta === "object" ? body.meta : {};
+  const user = c.get("user");
+
+  // The file must exist, belong to this user and not be used by another song already.
+  const obj = await c.env.MUSIC.head(fileKey);
+  if (!obj || obj.customMetadata?.uploader !== String(user.id)) return c.json({ error: "Uploaded file not found. Try again." }, 404);
+  if (await c.env.DB.prepare("SELECT 1 FROM songs WHERE file_key = ?").bind(fileKey).first()) return c.json({ error: "Already added" }, 409);
+  const cover = coverKey && (await c.env.MUSIC.head(coverKey)) ? coverKey : null;
+
+  const title = str(meta.title) || "Untitled";
   try {
     const { artistId, album } = await resolveCatalogue(c.env.DB, meta);
-    if (album && !album.cover_key && coverKey) {
-      await c.env.DB.prepare("UPDATE albums SET cover_key = ? WHERE id = ?").bind(coverKey, album.id).run();
+    if (album && !album.cover_key && cover) {
+      await c.env.DB.prepare("UPDATE albums SET cover_key = ? WHERE id = ?").bind(cover, album.id).run();
     }
     const duration = typeof meta.duration === "number" && meta.duration > 0 ? meta.duration : null;
     const song = await c.env.DB.prepare(
@@ -144,12 +163,12 @@ songs.post("/songs", async (c) => {
         int(meta.trackNo, 0, 9999),
         duration,
         fileKey,
-        file.size,
-        mime,
+        obj.size,
+        AUDIO_EXT[m[1]],
         str(meta.lyrics, 100_000) || null,
-        coverKey,
+        cover,
         cleanWaveform(meta.waveform),
-        c.get("user").id,
+        user.id,
       )
       .first<{ id: number }>();
     await audit(c, "song.upload", { type: "song", id: song!.id, detail: `${title}${meta.artist ? ` · ${str(meta.artist)}` : ""}` });
@@ -157,7 +176,7 @@ songs.post("/songs", async (c) => {
   } catch (err) {
     // Don't leave an orphaned file in storage if the database write failed.
     await c.env.MUSIC.delete(fileKey);
-    await cleanupOrphans(c.env.DB, c.env.MUSIC, [coverKey]);
+    await cleanupOrphans(c.env.DB, c.env.MUSIC, [cover]);
     throw err;
   }
 });

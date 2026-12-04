@@ -42,7 +42,9 @@ app.use(async (c, next) => {
 
 // Small bodies everywhere except the song upload (which streams large audio files).
 const smallBodies = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json({ error: "Request too large" }, 413) });
-app.use(async (c, next) => (c.req.path === "/api/songs" && c.req.method === "POST" ? next() : smallBodies(c, next)));
+// Raw audio and artwork uploads stream to storage and enforce their own size limits.
+const bigUpload = (c: { req: { path: string; method: string } }) => c.req.method === "PUT" && (c.req.path === "/api/songs/file" || c.req.path === "/api/songs/cover");
+app.use(async (c, next) => (bigUpload(c) ? next() : smallBodies(c, next)));
 
 // Public liveness check: says nothing about the library or accounts.
 app.get("/health", async (c) => {
