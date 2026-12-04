@@ -20,8 +20,6 @@ A small, self-hosted music streaming app for my own collection. No ads, no subsc
 - One Cloudflare Worker (Hono) serving the API and the site
 - Cloudflare D1 for data, R2 for audio files and covers
 
-Everything fits in Cloudflare's free tier for a personal library (R2 includes 10 GB).
-
 ## Running locally
 
 ```bash

@@ -15,7 +15,7 @@ export function AccountsPage() {
   return (
     <div className="max-w-3xl px-4 pt-6 md:pt-8 pb-10 md:px-8">
       <h1 className="text-2xl font-bold md:text-3xl">Accounts</h1>
-      <p className="mt-1 text-sm text-muted">Invite friends to listen. They get their own playlists and likes, but can't upload or change the library.</p>
+      <p className="mt-1 text-sm text-muted">Invite friends. Everyone shares one library and can upload to it; playlists, likes and history are personal. Members can edit or delete only the songs they uploaded.</p>
       <Invites />
       <Users />
     </div>

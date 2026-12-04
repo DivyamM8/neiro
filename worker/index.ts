@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { admin } from "./admin";
+import { admin, songs } from "./admin";
 import { account, auth, requireAdmin, requireUser } from "./auth";
 import { discover } from "./discover";
 import { library } from "./library";
@@ -40,7 +40,7 @@ app.use(async (c, next) => {
 
 // Small bodies everywhere except the song upload (which streams large audio files).
 const smallBodies = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json({ error: "Request too large" }, 413) });
-app.use(async (c, next) => (c.req.path === "/api/admin/songs" && c.req.method === "POST" ? next() : smallBodies(c, next)));
+app.use(async (c, next) => (c.req.path === "/api/songs" && c.req.method === "POST" ? next() : smallBodies(c, next)));
 
 // Public liveness check: says nothing about the library or accounts.
 app.get("/health", async (c) => {
@@ -58,6 +58,7 @@ app.route("/", playlists);
 app.route("/", discover);
 app.route("/", account);
 app.route("/", stats);
+app.route("/", songs);
 app.use("/admin/*", requireAdmin);
 app.route("/admin", admin);
 app.route("/admin", users);

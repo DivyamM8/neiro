@@ -5,6 +5,7 @@ import { formatDuration, plural } from "../lib/format.ts";
 import { useInvalidateLibrary, useSongs } from "../lib/queries.ts";
 import { readTags, type ParsedTrack } from "../lib/readTags.ts";
 import { api } from "../lib/api.ts";
+import { useIsAdmin } from "../lib/auth.tsx";
 import { computeWaveform } from "../lib/waveform.ts";
 import { fetchAndSaveLyrics } from "../lib/lyricsOnline.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,6 +30,7 @@ type Item = {
 let nextKey = 0;
 
 export function Upload() {
+  const isAdmin = useIsAdmin();
   const [items, setItems] = useState<Item[]>([]);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -95,7 +97,7 @@ export function Upload() {
     form.append("meta", JSON.stringify(fields));
     patch(it.key, { status: "uploading", progress: 0, error: undefined });
     try {
-      const { id } = await uploadForm<{ id: number }>("/admin/songs", form, (progress) => patch(it.key, { progress }));
+      const { id } = await uploadForm<{ id: number }>("/songs", form, (progress) => patch(it.key, { progress }));
       patch(it.key, { status: "done", progress: 1 });
       // No lyrics in the file: look them up online straight away.
       if (!meta.lyrics) {
@@ -126,7 +128,7 @@ export function Upload() {
   return (
     <div className="px-4 pt-6 md:pt-8 pb-10 md:px-8">
       <h1 className="text-2xl font-bold md:text-3xl">Upload music</h1>
-      <p className="mt-1 text-sm text-muted">Titles, artists, albums and artwork are read from each file. Check them, then upload.</p>
+      <p className="mt-1 text-sm text-muted">Add songs to the shared library: everyone can play them and put them in their own playlists. Titles, artists, albums and artwork are read from each file.</p>
 
       <div
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
@@ -143,8 +145,12 @@ export function Upload() {
         <input ref={inputRef} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
       </div>
 
-      <WaveformBackfill />
-      <LyricsBackfill />
+      {isAdmin && (
+        <>
+          <WaveformBackfill />
+          <LyricsBackfill />
+        </>
+      )}
 
       {items.length > 0 && (
         <>
@@ -281,7 +287,7 @@ function WaveformBackfill() {
       try {
         const res = await fetch(`/api/stream/${list[i].id}`, { credentials: "same-origin" });
         const wave = res.ok ? await computeWaveform(await res.arrayBuffer()) : null;
-        if (wave) await api(`/admin/songs/${list[i].id}/waveform`, { method: "PUT", json: { waveform: wave } });
+        if (wave) await api(`/songs/${list[i].id}/waveform`, { method: "PUT", json: { waveform: wave } });
         else failed++;
       } catch {
         failed++;

@@ -11,6 +11,12 @@ export function useUser() {
   return useAuth().data?.user ?? null;
 }
 
+/** The admin can edit any song; everyone else only the songs they uploaded. */
+export function useCanManageSong(song: { uploaded_by: number | null }) {
+  const user = useUser();
+  return !!user && (user.role === "admin" || song.uploaded_by === user.id);
+}
+
 export function useIsAdmin() {
   return useUser()?.role === "admin";
 }

@@ -38,7 +38,7 @@ function useInvalidateLibrary() {
 export function useUpdateSong() {
   const invalidate = useInvalidateLibrary();
   return useMutation({
-    mutationFn: ({ id, ...body }: SongEdit & { id: number }) => api(`/admin/songs/${id}`, { method: "PATCH", json: body }),
+    mutationFn: ({ id, ...body }: SongEdit & { id: number }) => api(`/songs/${id}`, { method: "PATCH", json: body }),
     onSuccess: invalidate,
   });
 }
@@ -46,7 +46,7 @@ export function useUpdateSong() {
 export function useDeleteSong() {
   const invalidate = useInvalidateLibrary();
   return useMutation({
-    mutationFn: (id: number) => api(`/admin/songs/${id}`, { method: "DELETE" }),
+    mutationFn: (id: number) => api(`/songs/${id}`, { method: "DELETE" }),
     onSuccess: invalidate,
   });
 }

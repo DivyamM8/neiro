@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { useIsAdmin } from "../lib/auth.tsx";
+import { useCanManageSong } from "../lib/auth.tsx";
 import { useAddToPlaylist, useCreatePlaylist, useLikedIds, useToggleLike, usePlaylists } from "../lib/playlists.ts";
 import { useDeleteSong } from "../lib/queries.ts";
 import { toast } from "../lib/toast.ts";
@@ -59,7 +59,7 @@ export function SongMenu({ song, onEdit, onRemoveFromPlaylist, className = "" }:
 }
 
 function MainItems({ song, onEdit, onRemoveFromPlaylist, close, showPlaylists }: Omit<Props, "className"> & { close: () => void; showPlaylists: () => void }) {
-  const isAdmin = useIsAdmin();
+  const canManage = useCanManageSong(song);
   const navigate = useNavigate();
   const del = useDeleteSong();
   const liked = useLikedIds()?.includes(song.id) ?? false;
@@ -87,7 +87,7 @@ function MainItems({ song, onEdit, onRemoveFromPlaylist, close, showPlaylists }:
       {(song.artist_id || song.album_id) && <div className="my-1 border-t border-line" />}
       {song.artist_id && <button onClick={act(() => navigate(`/artist/${song.artist_id}`))} className={menuItem}><UserIcon className="size-4" /> Go to artist</button>}
       {song.album_id && <button onClick={act(() => navigate(`/album/${song.album_id}`))} className={menuItem}><DiscIcon className="size-4" /> Go to album</button>}
-      {isAdmin && (
+      {canManage && (
         <>
           <div className="my-1 border-t border-line" />
           {onEdit && <button onClick={act(onEdit)} className={menuItem}><EditIcon className="size-4" /> Edit details</button>}

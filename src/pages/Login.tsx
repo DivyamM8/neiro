@@ -8,7 +8,7 @@ type Mode = "login" | "setup" | "register";
 
 const COPY: Record<Mode, { title: string; subtitle: string; button: string }> = {
   login: { title: "Welcome back", subtitle: "Your records are waiting.", button: "Log in" },
-  setup: { title: "Welcome! Let's set up", subtitle: "Create the administrator account. Only you can upload music.", button: "Create account" },
+  setup: { title: "Welcome! Let's set up", subtitle: "Create the administrator account. You can invite friends later.", button: "Create account" },
   register: { title: "You're invited", subtitle: "Create your account to start listening.", button: "Create account" },
 };
 

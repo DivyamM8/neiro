@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { activeLine, parseLyrics } from "../lib/lrc.ts";
 import { useSong } from "../lib/queries.ts";
-import { useIsAdmin } from "../lib/auth.tsx";
+import { useCanManageSong } from "../lib/auth.tsx";
 import { seek } from "./engine.ts";
 import { usePlayer } from "./store.ts";
 
@@ -13,7 +13,7 @@ export function LyricsView({ size = "lg", className = "" }: { size?: "md" | "lg"
   const song = usePlayer((s) => s.current);
   const { data, isPending } = useSong(song?.id ?? null);
   const lyrics = useMemo(() => parseLyrics(data?.lyrics), [data?.lyrics]);
-  const isAdmin = useIsAdmin();
+  const canManage = useCanManageSong(song ?? { uploaded_by: null });
 
   if (!song) return <Message>Play a song to see its lyrics.</Message>;
   if (isPending) return <Message>Loading lyrics…</Message>;
@@ -22,8 +22,8 @@ export function LyricsView({ size = "lg", className = "" }: { size?: "md" | "lg"
       <Message>
         <div className="text-2xl font-bold text-ink">No lyrics for this song</div>
         <p className="mt-2 text-sm">
-          {isAdmin
-            ? "Add them with ⋯ → Edit details, by pasting text or importing an .lrc file (timed lyrics scroll along with the music)."
+          {canManage
+            ? "Add them with ⋯ → Edit details: find them online, paste text or import an .lrc file (timed lyrics scroll along with the music)."
             : "Lyrics haven't been added for this one yet."}
         </p>
       </Message>

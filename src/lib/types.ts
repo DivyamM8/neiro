@@ -14,6 +14,7 @@ export type Song = {
   album: string | null;
   year: number | null;
   cover: string | null;
+  uploaded_by: number | null;
 };
 export type SongDetail = Song & { lyrics: string | null; album_artist: string | null; waveform: number[] | null };
 

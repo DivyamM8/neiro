@@ -5,7 +5,7 @@ export const songSelect = (extra = "") => `
   SELECT s.id, s.title, s.genre, s.track_no, s.duration, s.created_at,
          s.artist_id, ar.name AS artist,
          s.album_id, al.title AS album, al.year,
-         COALESCE(s.cover_key, al.cover_key) AS cover${extra ? `, ${extra}` : ""}
+         COALESCE(s.cover_key, al.cover_key) AS cover, s.uploaded_by${extra ? `, ${extra}` : ""}
     FROM songs s
     LEFT JOIN artists ar ON ar.id = s.artist_id
     LEFT JOIN albums  al ON al.id = s.album_id`;

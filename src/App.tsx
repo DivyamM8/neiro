@@ -57,7 +57,7 @@ export default function App() {
         <Route path="queue" element={<Queue />} />
         <Route path="liked" element={<LikedPage />} />
         <Route path="playlist/:id" element={<PlaylistPage />} />
-        {isAdmin && <Route path="upload" element={<Upload />} />}
+        <Route path="upload" element={<Upload />} />
         {isAdmin && <Route path="accounts" element={<AccountsPage />} />}
         <Route path="*" element={<Placeholder title="Page not found" />} />
       </Route>

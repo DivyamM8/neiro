@@ -1,10 +1,26 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cleanupOrphans, upsertAlbum, upsertArtist, UNKNOWN_ARTIST } from "./db";
 import { sha256Hex } from "./crypto";
 import { findLyrics } from "./lyrics";
 import type { AppEnv } from "./types";
 
+/** Admin-only tools (bulk waveform / lyrics backfill lists). */
 export const admin = new Hono<AppEnv>();
+
+/** Shared-library song routes: any logged-in user may upload; editing needs admin or the uploader. */
+export const songs = new Hono<AppEnv>();
+
+// Uploads stop here so the shared library stays inside R2's free 10 GB.
+const LIBRARY_LIMIT_BYTES = 9.5 * 1024 ** 3;
+
+/** The admin can change any song; everyone else only the songs they uploaded. */
+async function canManage(c: Context<AppEnv>, id: string) {
+  const user = c.get("user");
+  if (user.role === "admin") return true;
+  const row = await c.env.DB.prepare("SELECT uploaded_by FROM songs WHERE id = ?").bind(id).first<{ uploaded_by: number | null }>();
+  return !!row && row.uploaded_by === user.id;
+}
+const notYours = (c: Context<AppEnv>) => c.json({ error: "You can only change songs you uploaded" }, 403);
 
 const AUDIO_EXT: Record<string, string> = {
   mp3: "audio/mpeg",
@@ -77,10 +93,14 @@ async function resolveCatalogue(db: D1Database, meta: SongMeta) {
   return { artistId, album };
 }
 
-admin.post("/songs", async (c) => {
+songs.post("/songs", async (c) => {
   const form = await c.req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) return c.json({ error: "No audio file" }, 400);
+
+  const used = await c.env.DB.prepare("SELECT COALESCE(SUM(file_size), 0) AS b FROM songs").first<number>("b");
+  if ((used ?? 0) + file.size > LIBRARY_LIMIT_BYTES)
+    return c.json({ error: "The library is almost full (free storage limit). Ask the admin to make some room." }, 507);
 
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
   const mime = AUDIO_EXT[ext];
@@ -108,8 +128,8 @@ admin.post("/songs", async (c) => {
     }
     const duration = typeof meta.duration === "number" && meta.duration > 0 ? meta.duration : null;
     const song = await c.env.DB.prepare(
-      `INSERT INTO songs (title, artist_id, album_id, genre, track_no, duration, file_key, file_size, mime_type, lyrics, cover_key, waveform)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO songs (title, artist_id, album_id, genre, track_no, duration, file_key, file_size, mime_type, lyrics, cover_key, waveform, uploaded_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     )
       .bind(
         title,
@@ -124,6 +144,7 @@ admin.post("/songs", async (c) => {
         str(meta.lyrics, 100_000) || null,
         coverKey,
         cleanWaveform(meta.waveform),
+        c.get("user").id,
       )
       .first<{ id: number }>();
     return c.json({ id: song!.id }, 201);
@@ -135,8 +156,9 @@ admin.post("/songs", async (c) => {
   }
 });
 
-admin.patch("/songs/:id{[0-9]+}", async (c) => {
+songs.patch("/songs/:id{[0-9]+}", async (c) => {
   const id = c.req.param("id");
+  if (!(await canManage(c, id))) return notYours(c);
   const existing = await c.env.DB.prepare("SELECT id FROM songs WHERE id = ?").bind(id).first();
   if (!existing) return c.json({ error: "Song not found" }, 404);
 
@@ -162,7 +184,8 @@ admin.patch("/songs/:id{[0-9]+}", async (c) => {
   return c.json({ ok: true });
 });
 
-admin.delete("/songs/:id{[0-9]+}", async (c) => {
+songs.delete("/songs/:id{[0-9]+}", async (c) => {
+  if (!(await canManage(c, c.req.param("id")))) return notYours(c);
   const song = await c.env.DB.prepare("DELETE FROM songs WHERE id = ? RETURNING file_key, cover_key")
     .bind(c.req.param("id"))
     .first<{ file_key: string; cover_key: string | null }>();
@@ -179,7 +202,8 @@ admin.get("/songs/missing-waveforms", async (c) => {
   return c.json(results);
 });
 
-admin.put("/songs/:id{[0-9]+}/waveform", async (c) => {
+songs.put("/songs/:id{[0-9]+}/waveform", async (c) => {
+  if (!(await canManage(c, c.req.param("id")))) return notYours(c);
   const { waveform } = await c.req.json<{ waveform?: unknown }>();
   const clean = cleanWaveform(waveform);
   if (!clean) return c.json({ error: "Invalid waveform" }, 400);
@@ -207,15 +231,17 @@ admin.get("/songs/missing-lyrics", async (c) => {
 });
 
 /** Look up lyrics without saving (the edit dialog shows them first). */
-admin.get("/songs/:id{[0-9]+}/lyrics/online", async (c) => {
+songs.get("/songs/:id{[0-9]+}/lyrics/online", async (c) => {
+  if (!(await canManage(c, c.req.param("id")))) return notYours(c);
   const song = await songForLyrics(c.env.DB, c.req.param("id"));
   if (!song) return c.json({ error: "Song not found" }, 404);
   return c.json(await findLyrics(song.title, song.artist, song.album, song.duration));
 });
 
 /** Look up and save, only if the song has no lyrics yet (used by "Find missing lyrics"). */
-admin.post("/songs/:id{[0-9]+}/lyrics/fetch", async (c) => {
+songs.post("/songs/:id{[0-9]+}/lyrics/fetch", async (c) => {
   const id = c.req.param("id");
+  if (!(await canManage(c, id))) return notYours(c);
   const song = await songForLyrics(c.env.DB, id);
   if (!song) return c.json({ error: "Song not found" }, 404);
   const result = await findLyrics(song.title, song.artist, song.album, song.duration);

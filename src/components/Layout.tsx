@@ -90,7 +90,7 @@ export function Layout() {
           </nav>
           <div className="ml-auto flex items-center gap-2 md:gap-3">
             <HeaderSearch />
-            <IsAdminUpload />
+            <UploadButton />
             <ThemeToggle />
             <AccountMenu />
           </div>
@@ -151,9 +151,7 @@ function HeaderSearch() {
   );
 }
 
-function IsAdminUpload() {
-  const isAdmin = useIsAdmin();
-  if (!isAdmin) return null;
+function UploadButton() {
   return (
     <Link to="/upload" title="Upload music" aria-label="Upload music" className="hidden size-10 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink md:grid">
       <UploadIcon className="size-[18px]" />
@@ -207,18 +205,14 @@ function AccountMenu() {
         <div className="card absolute right-0 z-40 mt-2 w-60 rounded-2xl p-1.5 text-sm shadow-xl">
           <div className="border-b border-line px-3 py-2.5">
             <div className="font-display font-semibold">{user.display_name}</div>
-            <div className="text-xs text-muted">@{user.username} · {user.role === "admin" ? "Administrator" : "Listener"}</div>
+            <div className="text-xs text-muted">@{user.username} · {user.role === "admin" ? "Administrator" : "Member"}</div>
           </div>
           <div className="py-1">
             <MenuLink to="/stats" icon={<ChartIcon className="size-4" />} onClick={go} className="md:hidden">Your stats</MenuLink>
             <MenuLink to="/history" icon={<ClockIcon className="size-4" />} onClick={go}>Listening history</MenuLink>
             <MenuLink to="/settings" icon={<SettingsIcon className="size-4" />} onClick={go}>Settings</MenuLink>
-            {isAdmin && (
-              <>
-                <MenuLink to="/upload" icon={<UploadIcon className="size-4" />} onClick={go} className="md:hidden">Upload music</MenuLink>
-                <MenuLink to="/accounts" icon={<UsersIcon className="size-4" />} onClick={go}>Accounts &amp; invites</MenuLink>
-              </>
-            )}
+            <MenuLink to="/upload" icon={<UploadIcon className="size-4" />} onClick={go} className="md:hidden">Upload music</MenuLink>
+            {isAdmin && <MenuLink to="/accounts" icon={<UsersIcon className="size-4" />} onClick={go}>Accounts &amp; invites</MenuLink>}
           </div>
           <div className="border-t border-line pt-1">
             <button onClick={() => logout.mutate()} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-hover">
