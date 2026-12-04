@@ -34,7 +34,7 @@ Open http://localhost:5173. The first visit asks you to create the admin account
 
 1. `npx wrangler login`
 2. Create the database and bucket (`wrangler d1 create`, `wrangler r2 bucket create`) and put the database id in `wrangler.jsonc`.
-3. `npx wrangler secret put SETUP_SECRET`. The live site asks for this code before creating the admin account.
+3. Set the `ADMIN_USERNAME` and `ADMIN_PASSWORD` secrets (dashboard → Worker → Settings → Variables and Secrets). The admin account is created from them on first visit.
 4. `npm run db:migrate:remote`
 5. `npm run deploy`
 

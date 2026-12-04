@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CheckIcon, PlusIcon, TrashIcon } from "../components/icons.tsx";
 import { useUser } from "../lib/auth.tsx";
-import { useAccounts, useCreateInvite, useInvites, useRemoveAccount, useRevokeInvite } from "../lib/social.ts";
+import { useAccounts, useAppSettings, useCreateInvite, useInvites, useRemoveAccount, useRevokeInvite, useSetSignups } from "../lib/social.ts";
 import { toast } from "../lib/toast.ts";
 
 const date = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -15,7 +15,8 @@ export function AccountsPage() {
   return (
     <div className="max-w-3xl px-4 pt-6 md:pt-8 pb-10 md:px-8">
       <h1 className="text-2xl font-bold md:text-3xl">Accounts</h1>
-      <p className="mt-1 text-sm text-muted">Invite friends. Everyone shares one library and can upload to it; playlists, likes and history are personal. Members can edit or delete only the songs they uploaded.</p>
+      <p className="mt-1 text-sm text-muted">Everyone shares one library and can upload to it; playlists, likes and history are personal. Members can edit or delete only the songs they uploaded.</p>
+      <SignupSwitch />
       <Invites />
       <Users />
     </div>
@@ -135,6 +136,37 @@ function Users() {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+function SignupSwitch() {
+  const { data } = useAppSettings();
+  const set = useSetSignups();
+  const open = data?.signupsOpen ?? true;
+  const link = `${location.origin}/signup`;
+  return (
+    <section className="card mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
+      <div className="min-w-0">
+        <h2 className="font-bold">Allow new sign-ups</h2>
+        <p className="mt-1 text-xs text-muted">
+          {open ? (
+            <>Anyone with the link can create an account: <span className="font-mono text-ink">{link}</span> (max 5 new accounts per day from one network).</>
+          ) : (
+            "Closed. Only invite links can create new accounts."
+          )}
+        </p>
+      </div>
+      <button
+        role="switch"
+        aria-checked={open}
+        aria-label="Allow new sign-ups"
+        disabled={!data || set.isPending}
+        onClick={() => set.mutate(!open)}
+        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-50 ${open ? "bg-accent" : "bg-line"}`}
+      >
+        <span className={`absolute top-1 size-5 rounded-full bg-white shadow transition-all ${open ? "left-6" : "left-1"}`} />
+      </button>
     </section>
   );
 }

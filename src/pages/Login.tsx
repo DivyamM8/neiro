@@ -1,15 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link, useNavigate } from "react-router";
 import { api } from "../lib/api.ts";
 import { Wordmark } from "../components/Wordmark.tsx";
 import { useAuth, useLogin } from "../lib/auth.tsx";
 
-type Mode = "login" | "setup" | "register";
+type Mode = "login" | "setup" | "register" | "signup";
 
 const COPY: Record<Mode, { title: string; subtitle: string; button: string }> = {
   login: { title: "Welcome back", subtitle: "Your records are waiting.", button: "Log in" },
   setup: { title: "Welcome! Let's set up", subtitle: "Create the administrator account. You can invite friends later.", button: "Create account" },
   register: { title: "You're invited", subtitle: "Create your account to start listening.", button: "Create account" },
+  signup: { title: "Join neiro", subtitle: "Create your account to listen, upload and make playlists.", button: "Create account" },
 };
 
 export function Login({ mode, token }: { mode: Mode; token?: string }) {
@@ -19,9 +21,8 @@ export function Login({ mode, token }: { mode: Mode; token?: string }) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
-  const [setupCode, setSetupCode] = useState("");
   const status = useAuth().data;
-  const needsCode = mode === "setup" && !!status?.setupCodeRequired;
+  const navigate = useNavigate();
   const creating = mode !== "login";
   const copy = COPY[mode];
 
@@ -34,7 +35,7 @@ export function Login({ mode, token }: { mode: Mode; token?: string }) {
   });
 
   return (
-    <div className="relative flex min-h-full items-center justify-center overflow-hidden bg-page p-4">
+    <div className="relative flex min-h-full items-center justify-center overflow-clip bg-page p-4">
       {/* A big record peeking in from the corner */}
       <div className="grooves spin pointer-events-none absolute -right-40 -bottom-40 grid size-[520px] place-items-center opacity-90 max-md:hidden" aria-hidden="true">
         <span className="size-40 rounded-full bg-accent" />
@@ -44,9 +45,9 @@ export function Login({ mode, token }: { mode: Mode; token?: string }) {
           e.preventDefault();
           setLocalError(null);
           if (creating && password !== confirm) return setLocalError("Passwords don't match");
-          login.mutate({ username, password, displayName, token, setupCode: needsCode ? setupCode : undefined }, {
-            // Leave the invite URL once registered.
-            onSuccess: () => mode === "register" && window.history.replaceState(null, "", "/"),
+          login.mutate({ username, password, displayName, token }, {
+            // Leave the invite / sign-up URL once the account exists.
+            onSuccess: () => (mode === "register" || mode === "signup") && navigate("/", { replace: true }),
           });
         }}
         className="card page-enter relative w-full max-w-sm rounded-3xl p-8"
@@ -62,12 +63,14 @@ export function Login({ mode, token }: { mode: Mode; token?: string }) {
             <p className="mt-2 text-xs text-muted">Ask whoever invited you for a new link.</p>
             <a href="/" className="mt-6 inline-block text-sm font-semibold text-ink hover:underline">Go to login</a>
           </div>
+        ) : mode === "signup" && status && !status.signupsOpen ? (
+          <div className="mt-8 text-center">
+            <p className="text-sm text-muted">New sign-ups are closed right now. Ask the admin for an invite link.</p>
+            <Link to="/" className="mt-6 inline-block text-sm font-semibold text-accent-ink hover:underline">Go to login</Link>
+          </div>
         ) : (mode !== "register" || invite.isSuccess) && (
           <>
             <div className="mt-7 space-y-4">
-              {needsCode && (
-                <Field label="Setup code" value={setupCode} onChange={setSetupCode} autoComplete="off" placeholder="The SETUP_SECRET you set on the server" />
-              )}
               <Field label="Username" value={username} onChange={setUsername} autoComplete="username" autoFocus autoCapitalize="none" />
               {creating && <Field label="Display name" value={displayName} onChange={setDisplayName} placeholder="Optional" autoComplete="name" />}
               <Field label="Password" type="password" value={password} onChange={setPassword} autoComplete={creating ? "new-password" : "current-password"} />
@@ -83,8 +86,16 @@ export function Login({ mode, token }: { mode: Mode; token?: string }) {
               {login.isPending ? "Please wait…" : copy.button}
             </button>
             {creating && <p className="mt-4 text-center text-xs text-muted">Password: at least 8 characters.</p>}
-            {mode === "register" && (
-              <p className="mt-4 text-center text-xs text-muted">Already have an account? <a href="/" className="font-semibold text-ink hover:underline">Log in</a></p>
+            {(mode === "register" || mode === "signup") && (
+              <p className="mt-4 text-center text-sm text-muted">Already have an account? <Link to="/" className="font-semibold text-accent-ink hover:underline">Log in</Link></p>
+            )}
+            {mode === "login" && status?.signupsOpen && (
+              <p className="mt-5 text-center text-sm text-muted">New here? <Link to="/signup" className="font-semibold text-accent-ink hover:underline">Create an account</Link></p>
+            )}
+            {mode === "login" && status?.adminMissing && (
+              <p className="mt-5 rounded-xl bg-butter/60 px-3 py-2 text-center text-xs text-butter-ink dark:bg-surface dark:text-muted">
+                The admin account isn't configured yet. Add the ADMIN_USERNAME and ADMIN_PASSWORD secrets in Cloudflare.
+              </p>
             )}
           </>
         )}

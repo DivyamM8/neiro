@@ -35,7 +35,11 @@ export default function App() {
       </Splash>
     );
   if (data.needsSetup) return <Login mode="setup" />;
-  if (!data.user) return inviteToken ? <Login mode="register" token={inviteToken} /> : <Login mode="login" />;
+  if (!data.user) {
+    if (inviteToken) return <Login mode="register" token={inviteToken} />;
+    if (location.pathname === "/signup") return <Login mode="signup" />;
+    return <Login mode="login" />;
+  }
 
   const isAdmin = data.user.role === "admin";
   return (
@@ -49,6 +53,7 @@ export default function App() {
         <Route path="settings" element={<SettingsPage />} />
         {/* Opening an invite link while logged in: nothing to do. */}
         <Route path="invite/:token" element={<Navigate to="/" replace />} />
+        <Route path="signup" element={<Navigate to="/" replace />} />
         <Route path="library" element={<Navigate to="/library/playlists" replace />} />
         <Route path="library/:tab" element={<Library />} />
         <Route path="album/:id" element={<AlbumPage />} />

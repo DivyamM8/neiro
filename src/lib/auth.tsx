@@ -21,9 +21,9 @@ export function useIsAdmin() {
   return useUser()?.role === "admin";
 }
 
-type Credentials = { username: string; password: string; displayName?: string; token?: string; setupCode?: string };
+type Credentials = { username: string; password: string; displayName?: string; token?: string };
 
-export function useLogin(mode: "login" | "setup" | "register") {
+export function useLogin(mode: "login" | "setup" | "register" | "signup") {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: Credentials) => api(`/auth/${mode}`, { method: "POST", json: body }),

@@ -1,5 +1,5 @@
 export type User = { id: number; username: string; display_name: string; role: "admin" | "user" };
-export type AuthStatus = { needsSetup: boolean; setupCodeRequired?: boolean; user: User | null };
+export type AuthStatus = { needsSetup: boolean; adminMissing?: boolean; signupsOpen?: boolean; user: User | null };
 
 export type Song = {
   id: number;

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { signupsOpen } from "./auth";
 import { randomToken, sha256Hex } from "./crypto";
 import type { AppEnv } from "./types";
 
@@ -50,4 +51,20 @@ users.post("/invites", async (c) => {
 users.delete("/invites/:id{[0-9]+}", async (c) => {
   await c.env.DB.prepare("DELETE FROM invites WHERE id = ? AND used_at IS NULL").bind(c.req.param("id")).run();
   return c.json({ ok: true });
+});
+
+// ---- App settings ---------------------------------------------------------------
+
+users.get("/settings", async (c) => c.json({ signupsOpen: await signupsOpen(c.env.DB) }));
+
+users.put("/settings", async (c) => {
+  const body = await c.req.json<{ signupsOpen?: boolean }>();
+  if (typeof body.signupsOpen === "boolean") {
+    await c.env.DB.prepare(
+      "INSERT INTO app_settings (key, value) VALUES ('signups_open', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    )
+      .bind(body.signupsOpen ? "1" : "0")
+      .run();
+  }
+  return c.json({ signupsOpen: await signupsOpen(c.env.DB) });
 });

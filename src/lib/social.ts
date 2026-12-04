@@ -55,6 +55,20 @@ export const useChangePassword = () =>
 
 // ---- Admin: accounts & invites ------------------------------------------------
 
+export const useAppSettings = () => useQuery({ queryKey: ["admin", "settings"], queryFn: () => api<{ signupsOpen: boolean }>("/admin/settings") });
+
+export function useSetSignups() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (open: boolean) => api<{ signupsOpen: boolean }>("/admin/settings", { method: "PUT", json: { signupsOpen: open } }),
+    onSuccess: (r) => {
+      qc.setQueryData(["admin", "settings"], r);
+      qc.invalidateQueries({ queryKey: ["auth"] });
+      toast(r.signupsOpen ? "Anyone can create an account" : "New sign-ups closed. Invite links still work.");
+    },
+  });
+}
+
 export const useAccounts = () => useQuery({ queryKey: ["admin", "users"], queryFn: () => api<Account[]>("/admin/users") });
 export const useInvites = () => useQuery({ queryKey: ["admin", "invites"], queryFn: () => api<Invite[]>("/admin/invites") });
 

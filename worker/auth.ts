@@ -89,39 +89,61 @@ async function recordFailure(db: D1Database, username: string, ip: string) {
 
 export const auth = new Hono<AppEnv>();
 
-auth.get("/status", async (c) => {
+export async function signupsOpen(db: D1Database) {
+  const v = await db.prepare("SELECT value FROM app_settings WHERE key = 'signups_open'").first<string>("value");
+  return v !== "0";
+}
+
+/**
+ * Live site: when there are no accounts yet, create the admin from the ADMIN_USERNAME /
+ * ADMIN_PASSWORD secrets. Returns false if the secrets are missing or invalid.
+ */
+async function ensureAdmin(c: Context<AppEnv>) {
   const count = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<number>("n");
-  return c.json({ needsSetup: count === 0, setupCodeRequired: count === 0 && !isLocal(c), user: await currentUser(c) });
+  if (count) return true;
+  const username = (c.env.ADMIN_USERNAME ?? "").trim();
+  const password = c.env.ADMIN_PASSWORD ?? "";
+  if (!username || checkNewAccount(username, password)) return false;
+  // WHERE NOT EXISTS keeps this atomic if two first requests arrive together.
+  await c.env.DB.prepare(
+    `INSERT INTO users (username, display_name, password_hash, role)
+     SELECT ?, ?, ?, 'admin' WHERE NOT EXISTS (SELECT 1 FROM users)`,
+  )
+    .bind(username, username, await hashPassword(password))
+    .run();
+  return true;
+}
+
+auth.get("/status", async (c) => {
+  const local = isLocal(c);
+  const adminReady = local ? true : await ensureAdmin(c);
+  const count = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<number>("n");
+  return c.json({
+    // The "create the admin" screen only exists on your own machine (localhost).
+    needsSetup: local && count === 0,
+    // Live site without the admin secrets configured yet.
+    adminMissing: !local && !adminReady,
+    signupsOpen: await signupsOpen(c.env.DB),
+    user: await currentUser(c),
+  });
 });
 
-// First-run only: creates the administrator account.
+// Local development only: create the administrator account on first run.
 auth.post("/setup", async (c) => {
-  const body = await c.req.json<{ username?: string; password?: string; displayName?: string; setupCode?: string }>();
+  if (!isLocal(c)) return c.json({ error: "Not available" }, 404);
+  const body = await c.req.json<{ username?: string; password?: string; displayName?: string }>();
   const existing = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<number>("n");
   if (existing) return c.json({ error: "Setup already completed" }, 409);
-  // On the live site, creating the admin needs the SETUP_SECRET; otherwise whoever
-  // opened the URL first after deploying would become the administrator.
-  if (!isLocal(c)) {
-    const secret = c.env.SETUP_SECRET;
-    if (!secret) return c.json({ error: "Setup is locked. Set the SETUP_SECRET on the server first." }, 403);
-    const given = new TextEncoder().encode(body.setupCode ?? "");
-    const want = new TextEncoder().encode(secret);
-    let diff = given.length ^ want.length;
-    for (let i = 0; i < want.length; i++) diff |= want[i] ^ (given[i] ?? 0);
-    if (diff !== 0) return c.json({ error: "Wrong setup code" }, 403);
-  }
   const { username, password } = validCredentials(body);
   const problem = checkNewAccount(username, password);
   if (problem) return c.json({ error: problem }, 400);
 
   const displayName = (body.displayName ?? "").trim().slice(0, 50) || username;
-  const hash = await hashPassword(password);
-  // The WHERE NOT EXISTS makes this atomic: a second setup attempt inserts nothing.
   const res = await c.env.DB.prepare(
     `INSERT INTO users (username, display_name, password_hash, role)
      SELECT ?, ?, ?, 'admin' WHERE NOT EXISTS (SELECT 1 FROM users)`,
   )
-    .bind(username, displayName, hash)
+    .bind(username, displayName, await hashPassword(password))
     .run();
   if (!res.meta.changes) return c.json({ error: "Setup already completed" }, 409);
 
@@ -129,7 +151,44 @@ auth.post("/setup", async (c) => {
   return c.json({ ok: true });
 });
 
+// Open sign-up: anyone can create a member account while the admin allows it.
+const SIGNUPS_PER_IP_PER_DAY = 5;
+auth.post("/signup", async (c) => {
+  if (!(await signupsOpen(c.env.DB))) return c.json({ error: "New sign-ups are closed. Ask the admin for an invite link." }, 403);
+  const ip = clientIp(c);
+  const recent = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE key = ? AND attempt_at > unixepoch() - 86400")
+    .bind(`signup:${ip}`)
+    .first<number>("n");
+  if ((recent ?? 0) >= SIGNUPS_PER_IP_PER_DAY) return c.json({ error: "Too many new accounts from this network today. Try again tomorrow." }, 429);
+
+  const body = await c.req.json<{ username?: string; password?: string; displayName?: string }>();
+  const { username, password } = validCredentials(body);
+  const problem = checkNewAccount(username, password);
+  if (problem) return c.json({ error: problem }, 400);
+  const taken = await c.env.DB.prepare("SELECT 1 FROM users WHERE username = ?").bind(username).first();
+  if (taken) return c.json({ error: "That username is taken" }, 409);
+
+  try {
+    const user = await c.env.DB.prepare(
+      "INSERT INTO users (username, display_name, password_hash, role) VALUES (?, ?, ?, 'user') RETURNING id",
+    )
+      .bind(username, (body.displayName ?? "").trim().slice(0, 50) || username, await hashPassword(password))
+      .first<{ id: number }>();
+    // Counted in the same table as login throttling; cleaned up after a day.
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT INTO login_attempts (key) VALUES (?)").bind(`signup:${ip}`),
+      c.env.DB.prepare("DELETE FROM login_attempts WHERE key LIKE 'signup:%' AND attempt_at < unixepoch() - 86400"),
+    ]);
+    await createSession(c, user!.id);
+    return c.json({ ok: true }, 201);
+  } catch (err) {
+    if (String(err).includes("UNIQUE")) return c.json({ error: "That username is taken" }, 409);
+    throw err;
+  }
+});
+
 auth.post("/login", async (c) => {
+  if (!isLocal(c)) await ensureAdmin(c);
   const { username, password } = validCredentials(await c.req.json());
   const ip = clientIp(c);
   if (await tooManyAttempts(c.env.DB, username, ip))

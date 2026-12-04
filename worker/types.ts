@@ -1,8 +1,12 @@
 export type Env = {
   DB: D1Database;
   MUSIC: R2Bucket;
-  /** Required to create the first (admin) account on the live site. Set with `wrangler secret put SETUP_SECRET`. */
-  SETUP_SECRET?: string;
+  /**
+   * The admin account on the live site is created from these on first use
+   * (set them as encrypted secrets in the Cloudflare dashboard, never in code).
+   */
+  ADMIN_USERNAME?: string;
+  ADMIN_PASSWORD?: string;
 };
 
 export type User = {
