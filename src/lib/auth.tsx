@@ -4,7 +4,13 @@ import { api } from "./api.ts";
 import type { AuthStatus } from "./types.ts";
 
 export function useAuth() {
-  return useQuery({ queryKey: ["auth"], queryFn: () => api<AuthStatus>("/auth/status"), staleTime: Infinity });
+  return useQuery({
+    queryKey: ["auth"],
+    queryFn: () => api<AuthStatus>("/auth/status"),
+    staleTime: Infinity,
+    // Picks up maintenance mode and announcements in tabs that stay open.
+    refetchInterval: (q) => (q.state.data?.user ? (q.state.data.site?.maintenance ? 20_000 : 5 * 60_000) : false),
+  });
 }
 
 export function useUser() {
@@ -17,13 +23,17 @@ export function useCanManageSong(song: { uploaded_by: number | null }) {
   return !!user && (user.role === "admin" || song.uploaded_by === user.id);
 }
 
+export function useSite() {
+  return useAuth().data?.site;
+}
+
 export function useIsAdmin() {
   return useUser()?.role === "admin";
 }
 
 type Credentials = { username: string; password: string; displayName?: string; token?: string };
 
-export function useLogin(mode: "login" | "setup" | "register" | "signup") {
+export function useLogin(mode: "login" | "setup" | "register" | "signup" | "reset") {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: Credentials) => api(`/auth/${mode}`, { method: "POST", json: body }),

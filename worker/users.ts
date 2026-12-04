@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import { signupsOpen } from "./auth";
+import { audit } from "./audit";
+import { getSettings, saveSettings } from "./settings";
 import { randomToken, sha256Hex } from "./crypto";
 import type { AppEnv } from "./types";
 
@@ -22,8 +23,9 @@ users.delete("/users/:id{[0-9]+}", async (c) => {
   const id = Number(c.req.param("id"));
   if (id === c.get("user").id) return c.json({ error: "You can't remove your own account" }, 400);
   // Their playlists, likes, history and sessions go with them (ON DELETE CASCADE).
-  const res = await c.env.DB.prepare("DELETE FROM users WHERE id = ? AND role <> 'admin'").bind(id).run();
-  if (!res.meta.changes) return c.json({ error: "Account not found" }, 404);
+  const gone = await c.env.DB.prepare("DELETE FROM users WHERE id = ? AND role <> 'admin' RETURNING username").bind(id).first<{ username: string }>();
+  if (!gone) return c.json({ error: "Account not found" }, 404);
+  await audit(c, "admin.member.remove", { type: "user", id, detail: `@${gone.username}` });
   return c.json({ ok: true });
 });
 
@@ -44,27 +46,25 @@ users.post("/invites", async (c) => {
   )
     .bind(await sha256Hex(token), (note ?? "").trim().slice(0, 60) || null, c.get("user").id, INVITE_DAYS * 86400)
     .first<{ id: number; expires_at: number }>();
+  await audit(c, "admin.invite.create", { type: "invite", id: row!.id, detail: (note ?? "").trim().slice(0, 60) || null });
   // The token is only ever returned here; the database keeps just its hash.
   return c.json({ id: row!.id, token, expires_at: row!.expires_at }, 201);
 });
 
 users.delete("/invites/:id{[0-9]+}", async (c) => {
-  await c.env.DB.prepare("DELETE FROM invites WHERE id = ? AND used_at IS NULL").bind(c.req.param("id")).run();
+  const r = await c.env.DB.prepare("DELETE FROM invites WHERE id = ? AND used_at IS NULL").bind(c.req.param("id")).run();
+  if (r.meta.changes) await audit(c, "admin.invite.revoke", { type: "invite", id: c.req.param("id") });
   return c.json({ ok: true });
 });
 
 // ---- App settings ---------------------------------------------------------------
 
-users.get("/settings", async (c) => c.json({ signupsOpen: await signupsOpen(c.env.DB) }));
+users.get("/settings", async (c) => c.json(await getSettings(c.env.DB)));
 
 users.put("/settings", async (c) => {
-  const body = await c.req.json<{ signupsOpen?: boolean }>();
-  if (typeof body.signupsOpen === "boolean") {
-    await c.env.DB.prepare(
-      "INSERT INTO app_settings (key, value) VALUES ('signups_open', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-    )
-      .bind(body.signupsOpen ? "1" : "0")
-      .run();
-  }
-  return c.json({ signupsOpen: await signupsOpen(c.env.DB) });
+  const before = await getSettings(c.env.DB);
+  const after = await saveSettings(c.env.DB, await c.req.json());
+  const changed = (Object.keys(after) as (keyof typeof after)[]).filter((k) => after[k] !== before[k]);
+  if (changed.length) await audit(c, "admin.settings", { type: "settings", detail: changed.map((k) => `${k}: ${before[k]} → ${after[k]}`).join(", ") });
+  return c.json(after);
 });

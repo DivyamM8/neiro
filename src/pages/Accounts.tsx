@@ -23,7 +23,7 @@ export function AccountsPage() {
   );
 }
 
-function Invites() {
+export function Invites({ className = "mt-8 rounded-lg bg-elevated/60 p-5" }: { className?: string }) {
   const { data: invites } = useInvites();
   const create = useCreateInvite();
   const revoke = useRevokeInvite();
@@ -44,7 +44,7 @@ function Invites() {
   };
 
   return (
-    <section className="mt-8 rounded-lg bg-elevated/60 p-5">
+    <section className={className}>
       <h2 className="font-bold">Invite a friend</h2>
       <p className="mt-1 text-xs text-muted">Each link works once and expires after 7 days. Send it privately (WhatsApp, Signal…).</p>
       <form
@@ -140,7 +140,7 @@ function Users() {
   );
 }
 
-function SignupSwitch() {
+export function SignupSwitch() {
   const { data } = useAppSettings();
   const set = useSetSignups();
   const open = data?.signupsOpen ?? true;

@@ -15,9 +15,9 @@ const queryClient: QueryClient = new QueryClient({
     },
   },
   queryCache: new QueryCache({
-    // Session expired: re-check auth, which shows the login screen.
-    onError: (err) => {
-      if (err instanceof ApiError && err.status === 401) queryClient.invalidateQueries({ queryKey: ["auth"] });
+        onError: (err) => {
+      // 503 = maintenance mode switched on: re-check status, which shows the maintenance screen.
+      if (err instanceof ApiError && (err.status === 401 || err.status === 503)) queryClient.invalidateQueries({ queryKey: ["auth"] });
     },
   }),
 });

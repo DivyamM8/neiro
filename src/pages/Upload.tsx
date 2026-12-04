@@ -3,16 +3,15 @@ import { AlertIcon, CheckIcon, CloseIcon, MusicIcon, UploadIcon } from "../compo
 import { uploadForm } from "../lib/api.ts";
 import { formatDuration, plural } from "../lib/format.ts";
 import { useInvalidateLibrary, useSongs } from "../lib/queries.ts";
+import { useIsAdmin, useSite } from "../lib/auth.tsx";
 import { readTags, type ParsedTrack } from "../lib/readTags.ts";
 import { api } from "../lib/api.ts";
-import { useIsAdmin } from "../lib/auth.tsx";
 import { computeWaveform } from "../lib/waveform.ts";
 import { fetchAndSaveLyrics } from "../lib/lyricsOnline.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 const ACCEPT = ".mp3,.m4a,.aac,.flac,.ogg,.opus,.wav,.webm,.lrc,audio/*";
 const baseName = (name: string) => name.replace(/\.[^.]+$/, "").toLowerCase();
-const MAX_BYTES = 100 * 1024 * 1024;
 const CONCURRENCY = 2;
 
 type Status = "reading" | "ready" | "uploading" | "done" | "error";
@@ -30,13 +29,15 @@ type Item = {
 let nextKey = 0;
 
 export function Upload() {
-  const isAdmin = useIsAdmin();
   const [items, setItems] = useState<Item[]>([]);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const invalidate = useInvalidateLibrary();
   const { data: existing } = useSongs("recent");
+  const site = useSite();
+  const isAdmin = useIsAdmin();
+  const maxMb = site?.maxUploadMb ?? 100;
 
   const existingKeys = useMemo(
     () => new Set(existing?.map((s) => `${s.title}\u0000${s.artist ?? ""}`.toLowerCase())),
@@ -60,8 +61,8 @@ export function Upload() {
     const added: Item[] = [...files]
       .filter((f) => f.type.startsWith("audio/") || /\.(mp3|m4a|aac|flac|ogg|opus|wav|webm)$/i.test(f.name))
       .map((file) =>
-        file.size > MAX_BYTES
-          ? { key: `f${nextKey++}`, file, status: "error", progress: 0, error: "Larger than 100 MB" }
+        file.size > maxMb * 1024 * 1024
+          ? { key: `f${nextKey++}`, file, status: "error", progress: 0, error: `Larger than ${maxMb} MB` }
           : { key: `f${nextKey++}`, file, status: "reading", progress: 0 },
       );
     setItems((list) => [...list, ...added]);
@@ -125,6 +126,14 @@ export function Upload() {
   const reading = items.some((it) => it.status === "reading");
   const doneCount = items.filter((it) => it.status === "done").length;
 
+  if (site && !site.uploadsOpen && !isAdmin)
+    return (
+      <div className="px-4 pt-6 md:pt-8 pb-10 md:px-8">
+        <h1 className="text-2xl font-bold md:text-3xl">Upload music</h1>
+        <p className="mt-6 rounded-xl border border-line bg-elevated/60 p-5 text-sm text-muted">Uploads are paused right now. You can still play everything in the library.</p>
+      </div>
+    );
+
   return (
     <div className="px-4 pt-6 md:pt-8 pb-10 md:px-8">
       <h1 className="text-2xl font-bold md:text-3xl">Upload music</h1>
@@ -141,16 +150,11 @@ export function Upload() {
       >
         <UploadIcon className="size-8 text-muted" />
         <p className="mt-3 font-semibold">Drop audio files here, or click to choose</p>
-        <p className="mt-1 text-xs text-muted">MP3, M4A, FLAC, OGG, WAV · up to 100 MB each · add matching .lrc files for timed lyrics</p>
+        <p className="mt-1 text-xs text-muted">MP3, M4A, FLAC, OGG, WAV · up to {maxMb} MB each · add matching .lrc files for timed lyrics</p>
         <input ref={inputRef} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
       </div>
 
-      {isAdmin && (
-        <>
-          <WaveformBackfill />
-          <LyricsBackfill />
-        </>
-      )}
+
 
       {items.length > 0 && (
         <>
@@ -270,7 +274,7 @@ function UploadRow({ item, duplicate, locked, onChange, onRemove }: {
 }
 
 /** Songs uploaded before waveforms existed: download each once and compute its waveform. */
-function WaveformBackfill() {
+export function WaveformBackfill() {
   const qc = useQueryClient();
   const { data: missing } = useQuery({
     queryKey: ["admin", "missing-waveforms"],
@@ -321,7 +325,7 @@ function WaveformBackfill() {
 }
 
 /** Songs without lyrics: look each one up on LRCLIB and save what's found. */
-function LyricsBackfill() {
+export function LyricsBackfill() {
   const qc = useQueryClient();
   const { data: missing } = useQuery({
     queryKey: ["admin", "missing-lyrics"],

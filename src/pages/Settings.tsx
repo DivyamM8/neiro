@@ -5,7 +5,8 @@ import { CheckIcon, MoonIcon, PlayIcon, SunIcon } from "../components/icons.tsx"
 import { ACCENTS, setAccent, setTheme, useAccent, useTheme } from "../lib/theme.ts";
 import { openEq, useEq } from "../player/eq.ts";
 
-export function SettingsPage() {
+/** `admin`: the admin console version (no equalizer: the admin account doesn't listen). */
+export function SettingsPage({ admin = false }: { admin?: boolean }) {
   const user = useUser();
   const update = useUpdateAccount();
   const changePw = useChangePassword();
@@ -17,10 +18,11 @@ export function SettingsPage() {
   const [pwError, setPwError] = useState<string | null>(null);
 
   return (
-    <div className="max-w-xl px-4 pt-6 md:pt-8 pb-10 md:px-8">
-      <h1 className="text-2xl font-bold md:text-3xl">Settings</h1>
+    <div className={admin ? "[&>form:first-child]:mt-0" : "max-w-xl px-4 pt-6 md:pt-8 pb-10 md:px-8"}>
+      {!admin && <h1 className="text-2xl font-bold md:text-3xl">Settings</h1>}
 
-      <Appearance />
+      {/* The console has its own fixed theme. */}
+      {!admin && <Appearance />}
 
       <form
         className="mt-8 rounded-lg bg-elevated/60 p-5"
@@ -41,6 +43,7 @@ export function SettingsPage() {
         </button>
       </form>
 
+      {!admin && (
       <section className="mt-6 flex items-center justify-between gap-4 rounded-lg bg-elevated/60 p-5">
         <div>
           <h2 className="font-bold">Equalizer</h2>
@@ -48,6 +51,7 @@ export function SettingsPage() {
         </div>
         <button type="button" onClick={() => openEq(true)} className="rounded-full border border-line px-4 py-1.5 text-sm font-semibold hover:border-ink/40">Open</button>
       </section>
+      )}
 
       <form
         className="mt-6 rounded-lg bg-elevated/60 p-5"

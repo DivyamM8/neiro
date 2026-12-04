@@ -237,3 +237,31 @@ button { -webkit-user-select: none; user-select: none; }
 @media (prefers-reduced-motion: reduce) {
   .spin, .playing-bars > span, .page-enter, .slide-up { animation: none !important; }
 }
+
+/* ---------------------------------------------------------------------------
+ * Admin console: its own fixed dark "operations" theme, whatever the member
+ * theme is. Set on <html> while the console is open (so dialogs in portals match).
+ * ------------------------------------------------------------------------- */
+html.console-theme {
+  --c-base: #0a0b0d;
+  --c-surface: #111317;
+  --c-elevated: #161a1f;
+  --c-hover: #1a1f25;
+  --c-line: #232931;
+  --c-ink: #e6e8eb;
+  --c-muted: #8b94a1;
+  --c-accent-ink: var(--a-ink-dark);
+  --c-accent-tint: var(--a-tint-dark);
+  --c-wave-off: #2a3038;
+  --c-overlay: rgb(0 0 0 / 0.65);
+  --shadow-card: none;
+  --shadow-float: 0 16px 40px rgb(0 0 0 / 0.55);
+  --play-border: 0;
+  --play-shadow: none;
+  color-scheme: dark;
+}
+html.console-theme body { background: var(--c-base); }
+.console-mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.status-ok { color: #3fb950; }
+.status-warn { color: #d29922; }
+.status-bad { color: #f85149; }

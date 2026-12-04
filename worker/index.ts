@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { admin, songs } from "./admin";
+import { consoleApi } from "./console";
+import { getSettings } from "./settings";
 import { account, auth, requireAdmin, requireUser } from "./auth";
 import { discover } from "./discover";
 import { library } from "./library";
@@ -52,6 +54,12 @@ app.route("/auth", auth);
 
 // Everything below requires a logged-in user.
 app.use("/*", requireUser);
+// Maintenance mode: members get a friendly "back soon" message; the admin keeps working.
+app.use("/*", async (c, next) => {
+  if (c.get("user").role !== "admin" && (await getSettings(c.env.DB)).maintenance)
+    return c.json({ error: "neiro is under maintenance. Back soon.", maintenance: true }, 503);
+  await next();
+});
 app.route("/", library);
 app.route("/", media);
 app.route("/", playlists);
@@ -62,6 +70,7 @@ app.route("/", songs);
 app.use("/admin/*", requireAdmin);
 app.route("/admin", admin);
 app.route("/admin", users);
+app.route("/admin", consoleApi);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 app.onError((err, c) => {

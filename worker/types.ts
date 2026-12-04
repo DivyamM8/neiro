@@ -7,6 +7,8 @@ export type Env = {
    */
   ADMIN_USERNAME?: string;
   ADMIN_PASSWORD?: string;
+  /** Which deployed version is running (shown in the console's Health page). */
+  CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
 };
 
 export type User = {

@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { audit } from "./audit";
 import { songSelect } from "./db";
 import type { AppEnv } from "./types";
 
@@ -53,6 +54,7 @@ playlists.post("/playlists", async (c) => {
     .bind(user.id, name, (body.description ?? "").trim().slice(0, MAX_DESC) || null)
     .first<{ id: number }>();
   if (body.songIds?.length) await appendSongs(c.env.DB, row!.id, body.songIds);
+  await audit(c, "playlist.create", { type: "playlist", id: row!.id, detail: name });
   return c.json({ id: row!.id, name }, 201);
 });
 
@@ -85,10 +87,11 @@ playlists.patch("/playlists/:id{[0-9]+}", async (c) => {
 });
 
 playlists.delete("/playlists/:id{[0-9]+}", async (c) => {
-  const res = await c.env.DB.prepare("DELETE FROM playlists WHERE id = ? AND user_id = ?")
+  const row = await c.env.DB.prepare("DELETE FROM playlists WHERE id = ? AND user_id = ? RETURNING name")
     .bind(c.req.param("id"), c.get("user").id)
-    .run();
-  if (!res.meta.changes) return c.json({ error: "Playlist not found" }, 404);
+    .first<{ name: string }>();
+  if (!row) return c.json({ error: "Playlist not found" }, 404);
+  await audit(c, "playlist.delete", { type: "playlist", id: c.req.param("id"), detail: row.name });
   return c.json({ ok: true });
 });
 

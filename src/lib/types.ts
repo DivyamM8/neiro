@@ -1,5 +1,14 @@
 export type User = { id: number; username: string; display_name: string; role: "admin" | "user" };
-export type AuthStatus = { needsSetup: boolean; adminMissing?: boolean; signupsOpen?: boolean; user: User | null };
+export type SiteStatus = {
+  maintenance: boolean;
+  maintenanceMessage: string;
+  announcement: string;
+  announcementLevel: "info" | "warning";
+  uploadsOpen: boolean;
+  maxUploadMb: number;
+  lyricsLookup: boolean;
+};
+export type AuthStatus = { needsSetup: boolean; adminMissing?: boolean; signupsOpen?: boolean; site?: SiteStatus; user: User | null };
 
 export type Song = {
   id: number;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Announcement } from "./Announcement.tsx";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useIsAdmin, useLogout, useUser } from "../lib/auth.tsx";
 import { useSongs } from "../lib/queries.ts";
@@ -96,6 +97,7 @@ export function Layout() {
           </div>
         </div>
       </header>
+      <Announcement />
 
       <main ref={mainRef} className="relative min-h-0 flex-1 overflow-y-auto">
         <div key={location.pathname} className="page-enter mx-auto max-w-[2200px] pb-44 md:pb-40 xl:px-4">

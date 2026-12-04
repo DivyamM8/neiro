@@ -5,12 +5,13 @@ import { api } from "../lib/api.ts";
 import { Wordmark } from "../components/Wordmark.tsx";
 import { useAuth, useLogin } from "../lib/auth.tsx";
 
-type Mode = "login" | "setup" | "register" | "signup";
+type Mode = "login" | "setup" | "register" | "signup" | "reset";
 
 const COPY: Record<Mode, { title: string; subtitle: string; button: string }> = {
   login: { title: "Welcome back", subtitle: "Your records are waiting.", button: "Log in" },
   setup: { title: "Welcome! Let's set up", subtitle: "Create the administrator account. You can invite friends later.", button: "Create account" },
   register: { title: "You're invited", subtitle: "Create your account to start listening.", button: "Create account" },
+  reset: { title: "Choose a new password", subtitle: "Your admin sent you this link. It works once.", button: "Save password" },
   signup: { title: "Join neiro", subtitle: "Create your account to listen, upload and make playlists.", button: "Create account" },
 };
 
@@ -25,6 +26,14 @@ export function Login({ mode, token }: { mode: Mode; token?: string }) {
   const navigate = useNavigate();
   const creating = mode !== "login";
   const copy = COPY[mode];
+
+  // Reset links: check the link and show whose account it is.
+  const reset = useQuery({
+    queryKey: ["reset", token],
+    queryFn: () => api<{ ok: true; username: string }>(`/auth/reset/${token}`),
+    enabled: mode === "reset",
+    retry: false,
+  });
 
   // Invite links: check the link is still valid before showing the form.
   const invite = useQuery({
@@ -47,7 +56,7 @@ export function Login({ mode, token }: { mode: Mode; token?: string }) {
           if (creating && password !== confirm) return setLocalError("Passwords don't match");
           login.mutate({ username, password, displayName, token }, {
             // Leave the invite / sign-up URL once the account exists.
-            onSuccess: () => (mode === "register" || mode === "signup") && navigate("/", { replace: true }),
+            onSuccess: () => (mode === "register" || mode === "signup" || mode === "reset") && navigate("/", { replace: true }),
           });
         }}
         className="card page-enter relative w-full max-w-sm rounded-3xl p-8"
@@ -57,6 +66,27 @@ export function Login({ mode, token }: { mode: Mode; token?: string }) {
         <p className="mt-2 text-center text-sm text-muted">{copy.subtitle}</p>
 
         {mode === "register" && invite.isPending && <p className="mt-8 text-center text-sm text-muted">Checking your invite…</p>}
+        {mode === "reset" && reset.isPending && <p className="mt-8 text-center text-sm text-muted">Checking your link…</p>}
+        {mode === "reset" && reset.isError ? (
+          <div className="mt-8 text-center">
+            <p className="text-sm text-red-600 dark:text-red-400">{reset.error.message}</p>
+            <p className="mt-2 text-xs text-muted">Ask the admin for a new reset link.</p>
+            <Link to="/" className="mt-6 inline-block text-sm font-semibold text-accent-ink hover:underline">Go to login</Link>
+          </div>
+        ) : mode === "reset" && reset.isSuccess ? (
+          <>
+            <div className="mt-7 space-y-4">
+              <div className="rounded-xl bg-hover px-3 py-2.5 text-sm">Account: <span className="font-semibold">@{reset.data.username}</span></div>
+              <Field label="New password" type="password" value={password} onChange={setPassword} autoComplete="new-password" autoFocus />
+              <Field label="Confirm new password" type="password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
+            </div>
+            {(localError || login.error) && <p className="mt-4 text-sm text-red-600 dark:text-red-400">{localError ?? login.error?.message}</p>}
+            <button disabled={login.isPending || !password} className="play-btn mt-6 w-full rounded-full bg-accent py-3 font-display text-[15px] font-bold text-on-accent disabled:opacity-50">
+              {login.isPending ? "Please wait…" : copy.button}
+            </button>
+            <p className="mt-4 text-center text-xs text-muted">At least 8 characters. You'll be signed out on other devices.</p>
+          </>
+        ) : null}
         {mode === "register" && invite.isError ? (
           <div className="mt-8 text-center">
             <p className="text-sm text-red-600 dark:text-red-400">{invite.error.message}</p>
@@ -68,7 +98,7 @@ export function Login({ mode, token }: { mode: Mode; token?: string }) {
             <p className="text-sm text-muted">New sign-ups are closed right now. Ask the admin for an invite link.</p>
             <Link to="/" className="mt-6 inline-block text-sm font-semibold text-accent-ink hover:underline">Go to login</Link>
           </div>
-        ) : (mode !== "register" || invite.isSuccess) && (
+        ) : mode !== "reset" && (mode !== "register" || invite.isSuccess) && (
           <>
             <div className="mt-7 space-y-4">
               <Field label="Username" value={username} onChange={setUsername} autoComplete="username" autoFocus autoCapitalize="none" />

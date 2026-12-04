@@ -2,6 +2,8 @@ import { Hono, type Context } from "hono";
 import { cleanupOrphans, upsertAlbum, upsertArtist, UNKNOWN_ARTIST } from "./db";
 import { sha256Hex } from "./crypto";
 import { findLyrics } from "./lyrics";
+import { audit } from "./audit";
+import { getSettings } from "./settings";
 import type { AppEnv } from "./types";
 
 /** Admin-only tools (bulk waveform / lyrics backfill lists). */
@@ -10,8 +12,6 @@ export const admin = new Hono<AppEnv>();
 /** Shared-library song routes: any logged-in user may upload; editing needs admin or the uploader. */
 export const songs = new Hono<AppEnv>();
 
-// Uploads stop here so the shared library stays inside R2's free 10 GB.
-const LIBRARY_LIMIT_BYTES = 9.5 * 1024 ** 3;
 
 /** The admin can change any song; everyone else only the songs they uploaded. */
 async function canManage(c: Context<AppEnv>, id: string) {
@@ -98,9 +98,14 @@ songs.post("/songs", async (c) => {
   const file = form.get("file");
   if (!(file instanceof File)) return c.json({ error: "No audio file" }, 400);
 
+  // Site controls from the admin console.
+  const site = await getSettings(c.env.DB);
+  const isAdmin = c.get("user").role === "admin";
+  if (!site.uploadsOpen && !isAdmin) return c.json({ error: "Uploads are paused by the admin right now." }, 403);
+  if (file.size > site.maxUploadMb * 1024 * 1024) return c.json({ error: `File is larger than ${site.maxUploadMb} MB` }, 413);
   const used = await c.env.DB.prepare("SELECT COALESCE(SUM(file_size), 0) AS b FROM songs").first<number>("b");
-  if ((used ?? 0) + file.size > LIBRARY_LIMIT_BYTES)
-    return c.json({ error: "The library is almost full (free storage limit). Ask the admin to make some room." }, 507);
+  if ((used ?? 0) + file.size > site.storageLimitGb * 1024 ** 3)
+    return c.json({ error: "The library is full (storage limit reached). Ask the admin to make some room." }, 507);
 
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
   const mime = AUDIO_EXT[ext];
@@ -147,6 +152,7 @@ songs.post("/songs", async (c) => {
         c.get("user").id,
       )
       .first<{ id: number }>();
+    await audit(c, "song.upload", { type: "song", id: song!.id, detail: `${title}${meta.artist ? ` · ${str(meta.artist)}` : ""}` });
     return c.json({ id: song!.id }, 201);
   } catch (err) {
     // Don't leave an orphaned file in storage if the database write failed.
@@ -181,17 +187,19 @@ songs.patch("/songs/:id{[0-9]+}", async (c) => {
       .run();
   }
   await cleanupOrphans(c.env.DB, c.env.MUSIC, []);
+  await audit(c, "song.edit", { type: "song", id, detail: title });
   return c.json({ ok: true });
 });
 
 songs.delete("/songs/:id{[0-9]+}", async (c) => {
   if (!(await canManage(c, c.req.param("id")))) return notYours(c);
-  const song = await c.env.DB.prepare("DELETE FROM songs WHERE id = ? RETURNING file_key, cover_key")
+  const song = await c.env.DB.prepare("DELETE FROM songs WHERE id = ? RETURNING title, file_key, cover_key")
     .bind(c.req.param("id"))
-    .first<{ file_key: string; cover_key: string | null }>();
+    .first<{ title: string; file_key: string; cover_key: string | null }>();
   if (!song) return c.json({ error: "Song not found" }, 404);
   await c.env.MUSIC.delete(song.file_key);
   await cleanupOrphans(c.env.DB, c.env.MUSIC, [song.cover_key]);
+  await audit(c, "song.delete", { type: "song", id: c.req.param("id"), detail: song.title });
   return c.json({ ok: true });
 });
 
@@ -232,6 +240,7 @@ admin.get("/songs/missing-lyrics", async (c) => {
 
 /** Look up lyrics without saving (the edit dialog shows them first). */
 songs.get("/songs/:id{[0-9]+}/lyrics/online", async (c) => {
+  if (!(await getSettings(c.env.DB)).lyricsLookup) return c.json({ found: false, reason: "disabled" });
   if (!(await canManage(c, c.req.param("id")))) return notYours(c);
   const song = await songForLyrics(c.env.DB, c.req.param("id"));
   if (!song) return c.json({ error: "Song not found" }, 404);
@@ -240,6 +249,7 @@ songs.get("/songs/:id{[0-9]+}/lyrics/online", async (c) => {
 
 /** Look up and save, only if the song has no lyrics yet (used by "Find missing lyrics"). */
 songs.post("/songs/:id{[0-9]+}/lyrics/fetch", async (c) => {
+  if (!(await getSettings(c.env.DB)).lyricsLookup) return c.json({ found: false, reason: "disabled" });
   const id = c.req.param("id");
   if (!(await canManage(c, id))) return notYours(c);
   const song = await songForLyrics(c.env.DB, id);
