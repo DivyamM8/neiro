@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { SONG_SELECT } from "./db";
+import { SONG_SELECT, songSelect } from "./db";
 import type { AppEnv } from "./types";
 
 export const library = new Hono<AppEnv>();
@@ -19,7 +19,8 @@ library.get("/songs", async (c) => {
 
 library.get("/songs/:id{[0-9]+}", async (c) => {
   const song = await c.env.DB.prepare(
-    `${SONG_SELECT.replace("s.created_at,", "s.created_at, s.lyrics, s.waveform, al.artist_id AS album_artist_id, (SELECT name FROM artists WHERE id = al.artist_id) AS album_artist,")} WHERE s.id = ?`,
+    // The admin can open hidden songs too (console → Edit); members can't.
+    `${songSelect("", c.get("user").role === "admin" ? "songs" : "visible_songs").replace("s.created_at,", "s.created_at, s.lyrics, s.waveform, al.artist_id AS album_artist_id, (SELECT name FROM artists WHERE id = al.artist_id) AS album_artist,")} WHERE s.id = ?`,
   )
     .bind(c.req.param("id"))
     .first();
@@ -33,15 +34,15 @@ library.get("/songs/:id{[0-9]+}", async (c) => {
 const ALBUM_SELECT = `
   SELECT al.id, al.title, al.year, al.artist_id, ar.name AS artist,
          COALESCE(al.cover_key,
-                  (SELECT cover_key FROM songs WHERE album_id = al.id AND cover_key IS NOT NULL LIMIT 1)) AS cover,
-         (SELECT COUNT(*) FROM songs WHERE album_id = al.id) AS song_count,
-         (SELECT COALESCE(SUM(duration), 0) FROM songs WHERE album_id = al.id) AS total_duration
+                  (SELECT cover_key FROM visible_songs WHERE album_id = al.id AND cover_key IS NOT NULL LIMIT 1)) AS cover,
+         (SELECT COUNT(*) FROM visible_songs WHERE album_id = al.id) AS song_count,
+         (SELECT COALESCE(SUM(duration), 0) FROM visible_songs WHERE album_id = al.id) AS total_duration
     FROM albums al
     LEFT JOIN artists ar ON ar.id = al.artist_id`;
 
 library.get("/albums", async (c) => {
   const { results } = await c.env.DB.prepare(
-    `${ALBUM_SELECT} ORDER BY al.title COLLATE NOCASE`,
+    `${ALBUM_SELECT} WHERE EXISTS (SELECT 1 FROM visible_songs WHERE album_id = al.id) ORDER BY al.title COLLATE NOCASE`,
   ).all();
   return c.json(results);
 });
@@ -59,17 +60,20 @@ library.get("/albums/:id{[0-9]+}", async (c) => {
   return c.json({ ...album, songs: songsRes.results });
 });
 
+const ARTIST_HAS_SONGS = `(EXISTS (SELECT 1 FROM visible_songs WHERE artist_id = ar.id)
+  OR EXISTS (SELECT 1 FROM albums a JOIN visible_songs v ON v.album_id = a.id WHERE a.artist_id = ar.id))`;
+
 const ARTIST_SELECT = `
   SELECT ar.id, ar.name,
          COALESCE(ar.image_key,
                   (SELECT al.cover_key FROM albums al WHERE al.artist_id = ar.id AND al.cover_key IS NOT NULL LIMIT 1),
-                  (SELECT s.cover_key FROM songs s WHERE s.artist_id = ar.id AND s.cover_key IS NOT NULL LIMIT 1)) AS cover,
-         (SELECT COUNT(*) FROM songs  WHERE artist_id = ar.id) AS song_count,
-         (SELECT COUNT(*) FROM albums WHERE artist_id = ar.id) AS album_count
+                  (SELECT s.cover_key FROM visible_songs s WHERE s.artist_id = ar.id AND s.cover_key IS NOT NULL LIMIT 1)) AS cover,
+         (SELECT COUNT(*) FROM visible_songs  WHERE artist_id = ar.id) AS song_count,
+         (SELECT COUNT(*) FROM albums a WHERE a.artist_id = ar.id AND EXISTS (SELECT 1 FROM visible_songs WHERE album_id = a.id)) AS album_count
     FROM artists ar`;
 
 library.get("/artists", async (c) => {
-  const { results } = await c.env.DB.prepare(`${ARTIST_SELECT} ORDER BY ar.name COLLATE NOCASE`).all();
+  const { results } = await c.env.DB.prepare(`${ARTIST_SELECT} WHERE ${ARTIST_HAS_SONGS} ORDER BY ar.name COLLATE NOCASE`).all();
   return c.json(results);
 });
 
@@ -78,7 +82,7 @@ library.get("/artists/:id{[0-9]+}", async (c) => {
   const db = c.env.DB;
   const [artistRes, albums, songs] = await db.batch([
     db.prepare(`${ARTIST_SELECT} WHERE ar.id = ?`).bind(id),
-    db.prepare(`${ALBUM_SELECT} WHERE al.artist_id = ? ORDER BY al.year DESC, al.title COLLATE NOCASE`).bind(id),
+    db.prepare(`${ALBUM_SELECT} WHERE al.artist_id = ? AND EXISTS (SELECT 1 FROM visible_songs WHERE album_id = al.id) ORDER BY al.year DESC, al.title COLLATE NOCASE`).bind(id),
     db.prepare(`${SONG_SELECT} WHERE s.artist_id = ? ORDER BY s.title COLLATE NOCASE`).bind(id),
   ]);
   const artist = artistRes.results[0];
@@ -90,7 +94,7 @@ library.get("/genres", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT s.genre AS name, COUNT(*) AS song_count,
             MAX(COALESCE(s.cover_key, al.cover_key)) AS cover
-       FROM songs s LEFT JOIN albums al ON al.id = s.album_id
+       FROM visible_songs s LEFT JOIN albums al ON al.id = s.album_id
       WHERE s.genre IS NOT NULL AND s.genre <> ''
       GROUP BY s.genre COLLATE NOCASE
       ORDER BY s.genre COLLATE NOCASE`,
@@ -120,7 +124,7 @@ library.post("/history/:id{[0-9]+}", async (c) => {
   const body = await c.req.json<{ seconds?: number }>().catch(() => ({ seconds: 0 }));
   const row = await c.env.DB.prepare(
     `INSERT INTO play_history (user_id, song_id, seconds)
-     SELECT ?, id, MIN(?, COALESCE(duration, ?)) FROM songs WHERE id = ? RETURNING id`,
+     SELECT ?, id, MIN(?, COALESCE(duration, ?)) FROM visible_songs WHERE id = ? RETURNING id`,
   )
     .bind(user.id, listenedSeconds(body.seconds), listenedSeconds(body.seconds), c.req.param("id"))
     .first<{ id: number }>();
@@ -136,7 +140,7 @@ library.post("/history/entry/:hid{[0-9]+}", async (c) => {
   await c.env.DB.prepare(
     `UPDATE play_history
         SET seconds = MIN(MAX(COALESCE(seconds, 0), ?1),
-                          COALESCE((SELECT duration FROM songs WHERE id = play_history.song_id), ?1) + 5)
+                          COALESCE((SELECT duration FROM visible_songs WHERE id = play_history.song_id), ?1) + 5)
       WHERE id = ?2 AND user_id = ?3`,
   )
     .bind(secs, c.req.param("hid"), c.get("user").id)

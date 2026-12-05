@@ -1,16 +1,22 @@
 // Shared SQL fragments and catalogue helpers.
 
-/** Song columns + joins. `extra` adds columns, e.g. playlist entry fields. */
-export const songSelect = (extra = "") => `
+/**
+ * Song columns + joins. `extra` adds columns, e.g. playlist entry fields.
+ * Reads `visible_songs` (hidden songs left out) unless `from` says otherwise.
+ */
+export const songSelect = (extra = "", from: "visible_songs" | "songs" = "visible_songs") => `
   SELECT s.id, s.title, s.genre, s.track_no, s.duration, s.created_at,
          s.artist_id, ar.name AS artist,
          s.album_id, al.title AS album, al.year,
          COALESCE(s.cover_key, al.cover_key) AS cover, s.uploaded_by${extra ? `, ${extra}` : ""}
-    FROM songs s
+    FROM ${from} s
     LEFT JOIN artists ar ON ar.id = s.artist_id
     LEFT JOIN albums  al ON al.id = s.album_id`;
 
 export const SONG_SELECT = songSelect();
+
+/** Every song, hidden ones included (admin console). */
+export const adminSongSelect = (extra = "") => songSelect(extra, "songs");
 
 export const UNKNOWN_ARTIST = "Unknown Artist";
 

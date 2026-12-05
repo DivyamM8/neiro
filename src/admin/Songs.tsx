@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { Cover } from "../components/Cover.tsx";
 import { EditSongDialog } from "../components/EditSongDialog.tsx";
-import { CheckIcon, EditIcon, SearchIcon, TrashIcon, UploadIcon } from "../components/icons.tsx";
+import { CheckIcon, EditIcon, EyeIcon, EyeOffIcon, SearchIcon, TrashIcon, UploadIcon } from "../components/icons.tsx";
 import { api } from "../lib/api.ts";
 import { formatDuration, plural } from "../lib/format.ts";
 import { fetchAndSaveLyrics } from "../lib/lyricsOnline.ts";
@@ -14,7 +14,7 @@ import { PreviewButton } from "./Preview.tsx";
 import { Badge, Btn, BulkBar, Checkbox, PageHeader, Table, td, th, tr } from "./ui.tsx";
 
 type Sort = "recent" | "title" | "plays" | "size" | "likes";
-type Filter = "all" | "no-lyrics" | "no-waveform" | "unplayed";
+type Filter = "all" | "hidden" | "no-lyrics" | "no-waveform" | "unplayed";
 
 export function AdminSongs() {
   const { data, error } = useAdminSongs();
@@ -27,6 +27,9 @@ export function AdminSongs() {
   const [busy, setBusy] = useState<string | null>(null);
   const qc = useQueryClient();
   const act = useAdminAction((v: { action: string; value?: string }) => bulk("songs", [...sel], v.action, v.value));
+  const hideOne = useAdminAction((v: { id: number; hide: boolean }) => bulk("songs", [v.id], v.hide ? "hide" : "unhide"));
+  const hideSel = (hide: boolean) =>
+    act.mutate({ action: hide ? "hide" : "unhide" }, { onSuccess: (r) => { toast(`${plural((r as { affected: number }).affected, "song")} ${hide ? "hidden from members" : "visible again"}`); clear(); } });
 
   const uploaders = useMemo(() => [...new Set((data ?? []).map((s) => s.uploader).filter(Boolean) as string[])].sort(), [data]);
   const rows = useMemo(() => {
@@ -34,6 +37,7 @@ export function AdminSongs() {
     const list = (data ?? []).filter((s) => {
       if (n && ![s.title, s.artist, s.album, s.uploader, s.genre].some((v) => v?.toLowerCase().includes(n))) return false;
       if (uploader && s.uploader !== uploader) return false;
+      if (filter === "hidden") return !!s.hidden_at;
       if (filter === "no-lyrics") return !s.has_lyrics;
       if (filter === "no-waveform") return !s.has_waveform;
       if (filter === "unplayed") return s.plays === 0;
@@ -53,6 +57,7 @@ export function AdminSongs() {
   const toggle = (id: number) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const clear = () => setSel(new Set());
   const total = (data ?? []).reduce((n, s) => n + s.file_size, 0);
+  const hiddenCount = (data ?? []).filter((s) => s.hidden_at).length;
   const missing = { lyrics: (data ?? []).filter((s) => !s.has_lyrics).length, wave: (data ?? []).filter((s) => !s.has_waveform).length };
 
   /** Runs a per-song job (lyrics / waveforms) over the selection with live progress. */
@@ -79,7 +84,7 @@ export function AdminSongs() {
     <>
       <PageHeader
         title="Songs"
-        sub={data ? `${data.length.toLocaleString()} songs · ${mb(total)} · ${missing.lyrics} without lyrics · ${missing.wave} without waveform` : undefined}
+        sub={data ? `${data.length.toLocaleString()} songs · ${mb(total)}${hiddenCount ? ` · ${hiddenCount} hidden` : ""} · ${missing.lyrics} without lyrics · ${missing.wave} without waveform` : undefined}
         actions={<Link to="/admin/upload"><Btn tone="primary"><UploadIcon className="size-4" /> Upload</Btn></Link>}
       />
 
@@ -88,7 +93,7 @@ export function AdminSongs() {
           <SearchIcon className="size-4" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, artist, album, genre, uploader…" aria-label="Search songs" className="w-full bg-transparent text-ink outline-none" />
         </label>
-        <Seg value={filter} onChange={setFilter} options={[["all", "All"], ["no-lyrics", "No lyrics"], ["no-waveform", "No waveform"], ["unplayed", "Never played"]]} />
+        <Seg value={filter} onChange={setFilter} options={[["all", "All"], ["hidden", `Hidden${hiddenCount ? ` (${hiddenCount})` : ""}`], ["no-lyrics", "No lyrics"], ["no-waveform", "No waveform"], ["unplayed", "Never played"]]} />
         <select value={uploader} onChange={(e) => setUploader(e.target.value)} className="rounded-lg border border-line bg-surface px-2 py-2 text-[13px]" aria-label="Uploader">
           <option value="">All uploaders</option>
           {uploaders.map((u) => <option key={u} value={u}>{u}</option>)}
@@ -103,6 +108,8 @@ export function AdminSongs() {
           <span className="console-mono text-xs text-muted">{busy}…</span>
         ) : (
           <>
+            <Btn onClick={() => hideSel(true)}><EyeOffIcon className="size-3.5" /> Hide</Btn>
+            <Btn onClick={() => hideSel(false)}><EyeIcon className="size-3.5" /> Unhide</Btn>
             <Btn onClick={() => bulkEdit("genre")}>Set genre</Btn>
             <Btn onClick={() => bulkEdit("album")}>Set album</Btn>
             <Btn onClick={() => bulkEdit("artist")}>Set artist</Btn>
@@ -140,14 +147,17 @@ export function AdminSongs() {
           <tbody>
             {rows.length === 0 && <tr><td colSpan={11} className="px-3 py-10 text-center text-sm text-muted">{data.length ? "No songs match these filters." : "No songs yet."}</td></tr>}
             {rows.map((s) => (
-              <tr key={s.id} className={`${tr} ${sel.has(s.id) ? "bg-accent-tint/40" : ""}`}>
+              <tr key={s.id} className={`${tr} ${sel.has(s.id) ? "bg-accent-tint/40" : ""} ${s.hidden_at ? "[&>td:not(:first-child):not(:last-child)]:opacity-55" : ""}`}>
                 <td className={td}><Checkbox checked={sel.has(s.id)} onChange={() => toggle(s.id)} label={`Select ${s.title}`} /></td>
                 <td className={td}>
                   <div className="flex items-center gap-2.5">
                     <PreviewButton songId={s.id} title={s.title} />
                     <Cover cover={s.cover} className="size-8 rounded-md" />
                     <div className="min-w-0">
-                      <div className="max-w-[260px] truncate font-semibold">{s.title}</div>
+                      <div className="flex max-w-[300px] items-center gap-1.5">
+                        <span className="truncate font-semibold">{s.title}</span>
+                        {s.hidden_at && <Badge tone="warn"><EyeOffIcon className="size-3" /> Hidden</Badge>}
+                      </div>
                       <div className="max-w-[260px] truncate text-[11px] text-muted">{s.artist ?? "Unknown artist"} · <span className="console-mono">{formatDuration(s.duration)}</span></div>
                     </div>
                   </div>
@@ -165,7 +175,16 @@ export function AdminSongs() {
                   </span>
                 </td>
                 <td className={`${td} console-mono text-[12px] text-muted`}>{date(s.created_at)}</td>
-                <td className={td}>
+                <td className={`${td} whitespace-nowrap`}>
+                  <button
+                    onClick={() => hideOne.mutate({ id: s.id, hide: !s.hidden_at }, { onSuccess: () => toast(s.hidden_at ? `"${s.title}" is visible again` : `"${s.title}" hidden from members`) })}
+                    disabled={hideOne.isPending}
+                    className={`rounded-md p-1.5 hover:bg-hover ${s.hidden_at ? "status-warn" : "text-muted hover:text-ink"}`}
+                    title={s.hidden_at ? "Hidden from members — click to show again" : "Hide from members"}
+                    aria-label={s.hidden_at ? `Unhide ${s.title}` : `Hide ${s.title}`}
+                  >
+                    {s.hidden_at ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
+                  </button>
                   <button onClick={() => setEditing(s.id)} className="rounded-md p-1.5 text-muted hover:bg-hover hover:text-ink" title="Edit details" aria-label={`Edit ${s.title}`}><EditIcon className="size-4" /></button>
                 </td>
               </tr>

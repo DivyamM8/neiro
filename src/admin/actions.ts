@@ -26,6 +26,8 @@ export const ACTION_LABEL: Record<string, string> = {
   "admin.playlist.bulk_delete": "bulk-deleted playlists",
   "admin.song.bulk_delete": "bulk-deleted songs",
   "admin.song.bulk_edit": "bulk-edited songs",
+  "admin.song.hide": "hid",
+  "admin.song.unhide": "unhid",
   "admin.storage.cleanup": "cleaned storage",
 };
 

@@ -32,9 +32,9 @@ discover.get("/search", async (c) => {
         `SELECT ar.id, ar.name,
                 COALESCE(ar.image_key,
                   (SELECT al.cover_key FROM albums al WHERE al.artist_id = ar.id AND al.cover_key IS NOT NULL LIMIT 1),
-                  (SELECT s.cover_key FROM songs s WHERE s.artist_id = ar.id AND s.cover_key IS NOT NULL LIMIT 1)) AS cover,
-                (SELECT COUNT(*) FROM songs WHERE artist_id = ar.id) AS song_count
-           FROM artists ar WHERE ar.name LIKE ? ESCAPE '\\'
+                  (SELECT s.cover_key FROM visible_songs s WHERE s.artist_id = ar.id AND s.cover_key IS NOT NULL LIMIT 1)) AS cover,
+                (SELECT COUNT(*) FROM visible_songs WHERE artist_id = ar.id) AS song_count
+           FROM artists ar WHERE ar.name LIKE ? ESCAPE '\\' AND EXISTS (SELECT 1 FROM visible_songs WHERE artist_id = ar.id)
           ORDER BY (ar.name LIKE ? ESCAPE '\\') DESC, ar.name COLLATE NOCASE LIMIT 12`,
       )
       .bind(like, prefix)
@@ -42,9 +42,9 @@ discover.get("/search", async (c) => {
     db
       .prepare(
         `SELECT al.id, al.title, al.year, ar.name AS artist,
-                COALESCE(al.cover_key, (SELECT cover_key FROM songs WHERE album_id = al.id AND cover_key IS NOT NULL LIMIT 1)) AS cover
+                COALESCE(al.cover_key, (SELECT cover_key FROM visible_songs WHERE album_id = al.id AND cover_key IS NOT NULL LIMIT 1)) AS cover
            FROM albums al LEFT JOIN artists ar ON ar.id = al.artist_id
-          WHERE al.title LIKE ? ESCAPE '\\' OR ar.name LIKE ? ESCAPE '\\'
+          WHERE (al.title LIKE ? ESCAPE '\\' OR ar.name LIKE ? ESCAPE '\\') AND EXISTS (SELECT 1 FROM visible_songs WHERE album_id = al.id)
           ORDER BY (al.title LIKE ? ESCAPE '\\') DESC, al.title COLLATE NOCASE LIMIT 12`,
       )
       .bind(like, like, prefix)
@@ -52,10 +52,10 @@ discover.get("/search", async (c) => {
     db
       .prepare(
         `SELECT p.id, p.name,
-                (SELECT COUNT(*) FROM playlist_songs WHERE playlist_id = p.id) AS song_count,
+                (SELECT COUNT(*) FROM playlist_songs ps JOIN visible_songs s ON s.id = ps.song_id WHERE ps.playlist_id = p.id) AS song_count,
                 (SELECT json_group_array(cover) FROM (
                    SELECT DISTINCT COALESCE(s.cover_key, al.cover_key) AS cover FROM playlist_songs ps
-                     JOIN songs s ON s.id = ps.song_id LEFT JOIN albums al ON al.id = s.album_id
+                     JOIN visible_songs s ON s.id = ps.song_id LEFT JOIN albums al ON al.id = s.album_id
                     WHERE ps.playlist_id = p.id AND COALESCE(s.cover_key, al.cover_key) IS NOT NULL
                     ORDER BY ps.position LIMIT 4)) AS covers
            FROM playlists p WHERE p.user_id = ? AND p.name LIKE ? ESCAPE '\\'

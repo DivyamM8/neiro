@@ -15,7 +15,7 @@ stats.get("/stats", async (c) => {
   const tz = Math.max(-840, Math.min(840, Number(c.req.query("tz")) || 0)) * 60;
   const since = days ? Math.floor(Date.now() / 1000) - days * 86400 : 0;
   const db = c.env.DB;
-  const base = "FROM play_history h JOIN songs s ON s.id = h.song_id WHERE h.user_id = ?1 AND h.played_at >= ?2";
+  const base = "FROM play_history h JOIN visible_songs s ON s.id = h.song_id WHERE h.user_id = ?1 AND h.played_at >= ?2";
 
   const [totals, topSongs, topArtists, topGenres, perDay, perHour] = await Promise.all([
     // Listening time = actual seconds listened (older plays without it count as the song length).
@@ -24,14 +24,14 @@ stats.get("/stats", async (c) => {
       .bind(user.id, since).first(),
     db.prepare(`SELECT s.id, s.title, ar.name AS artist, s.artist_id, s.album_id,
                        COALESCE(s.cover_key, al.cover_key) AS cover, s.duration, COUNT(*) AS plays
-                  FROM play_history h JOIN songs s ON s.id = h.song_id
+                  FROM play_history h JOIN visible_songs s ON s.id = h.song_id
                   LEFT JOIN artists ar ON ar.id = s.artist_id LEFT JOIN albums al ON al.id = s.album_id
                  WHERE h.user_id = ?1 AND h.played_at >= ?2
                  GROUP BY s.id ORDER BY plays DESC, MAX(h.id) DESC LIMIT 10`)
       .bind(user.id, since).all(),
     db.prepare(`SELECT ar.id, ar.name, COUNT(*) AS plays,
                        COALESCE(ar.image_key, MAX(COALESCE(s.cover_key, al.cover_key))) AS cover
-                  FROM play_history h JOIN songs s ON s.id = h.song_id
+                  FROM play_history h JOIN visible_songs s ON s.id = h.song_id
                   JOIN artists ar ON ar.id = s.artist_id LEFT JOIN albums al ON al.id = s.album_id
                  WHERE h.user_id = ?1 AND h.played_at >= ?2
                  GROUP BY ar.id ORDER BY plays DESC LIMIT 8`)
@@ -50,9 +50,9 @@ stats.get("/stats", async (c) => {
   const library =
     user.role === "admin"
       ? await db.prepare(
-          `SELECT (SELECT COUNT(*) FROM songs) AS songs, (SELECT COUNT(*) FROM albums) AS albums,
-                  (SELECT COUNT(*) FROM artists) AS artists, (SELECT COALESCE(SUM(file_size), 0) FROM songs) AS bytes,
-                  (SELECT COALESCE(SUM(duration), 0) FROM songs) AS seconds, ${FREE_STORAGE_BYTES} AS free_bytes`,
+          `SELECT (SELECT COUNT(*) FROM visible_songs) AS songs, (SELECT COUNT(*) FROM albums) AS albums,
+                  (SELECT COUNT(*) FROM artists) AS artists, (SELECT COALESCE(SUM(file_size), 0) FROM visible_songs) AS bytes,
+                  (SELECT COALESCE(SUM(duration), 0) FROM visible_songs) AS seconds, ${FREE_STORAGE_BYTES} AS free_bytes`,
         ).first()
       : null;
 

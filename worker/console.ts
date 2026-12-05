@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { audit } from "./audit";
 import { randomToken, sha256Hex } from "./crypto";
-import { cleanupOrphans, songSelect, upsertAlbum, upsertArtist } from "./db";
+import { adminSongSelect, cleanupOrphans, upsertAlbum, upsertArtist } from "./db";
 import { getSettings } from "./settings";
 import type { AppEnv } from "./types";
 
@@ -34,13 +34,13 @@ consoleApi.get("/overview", async (c) => {
       .first(),
     db
       .prepare(
-        `${songSelect("COUNT(h.id) AS plays")}
+        `${adminSongSelect("COUNT(h.id) AS plays")}
            JOIN play_history h ON h.song_id = s.id AND h.played_at > unixepoch() - 30 * 86400
           GROUP BY s.id ORDER BY plays DESC LIMIT 8`,
       )
       .all(),
     db
-      .prepare(`${songSelect("u.display_name AS uploader")} LEFT JOIN users u ON u.id = s.uploaded_by ORDER BY s.created_at DESC, s.id DESC LIMIT 8`)
+      .prepare(`${adminSongSelect("u.display_name AS uploader")} LEFT JOIN users u ON u.id = s.uploaded_by ORDER BY s.created_at DESC, s.id DESC LIMIT 8`)
       .all(),
     db
       .prepare(
@@ -54,7 +54,7 @@ consoleApi.get("/overview", async (c) => {
 /** Every song with who uploaded it, plays, likes and file details. */
 consoleApi.get("/songs", async (c) => {
   const { results } = await c.env.DB.prepare(
-    `${songSelect(`u.display_name AS uploader, u.username AS uploader_username, s.file_size, s.mime_type,
+    `${adminSongSelect(`u.display_name AS uploader, u.username AS uploader_username, s.file_size, s.mime_type, s.hidden_at,
                    (s.lyrics IS NOT NULL AND s.lyrics <> '') AS has_lyrics, (s.waveform IS NOT NULL) AS has_waveform,
                    (SELECT COUNT(*) FROM play_history WHERE song_id = s.id) AS plays,
                    (SELECT COUNT(*) FROM likes WHERE song_id = s.id) AS likes,
@@ -96,9 +96,9 @@ consoleApi.get("/members/:id{[0-9]+}", async (c) => {
       )
       .bind(id)
       .all(),
-    db.prepare(`${songSelect()} WHERE s.uploaded_by = ? ORDER BY s.created_at DESC`).bind(id).all(),
+    db.prepare(`${adminSongSelect()} WHERE s.uploaded_by = ? ORDER BY s.created_at DESC`).bind(id).all(),
     db
-      .prepare(`${songSelect("COUNT(h.id) AS plays")} JOIN play_history h ON h.song_id = s.id WHERE h.user_id = ? GROUP BY s.id ORDER BY plays DESC LIMIT 5`)
+      .prepare(`${adminSongSelect("COUNT(h.id) AS plays")} JOIN play_history h ON h.song_id = s.id WHERE h.user_id = ? GROUP BY s.id ORDER BY plays DESC LIMIT 5`)
       .bind(id)
       .all(),
     db
@@ -165,7 +165,7 @@ consoleApi.get("/playlists/:id{[0-9]+}", async (c) => {
     .first();
   if (!playlist) return c.json({ error: "Playlist not found" }, 404);
   const { results: songs } = await c.env.DB.prepare(
-    `${songSelect("ps.id AS entry_id, ps.added_at")} JOIN playlist_songs ps ON ps.song_id = s.id WHERE ps.playlist_id = ? ORDER BY ps.position, ps.id`,
+    `${adminSongSelect("ps.id AS entry_id, ps.added_at")} JOIN playlist_songs ps ON ps.song_id = s.id WHERE ps.playlist_id = ? ORDER BY ps.position, ps.id`,
   )
     .bind(id)
     .all();
@@ -212,7 +212,7 @@ consoleApi.get("/dashboard", async (c) => {
     db.prepare(`SELECT ${day("created_at")} AS d, COUNT(*) AS n, COALESCE(SUM(file_size), 0) AS bytes FROM songs WHERE created_at > ? GROUP BY d`).bind(since).all(),
     db.prepare("SELECT COALESCE(SUM(file_size), 0) AS v FROM songs WHERE created_at <= ?").bind(since).first<number>("v"),
     db.prepare(`SELECT CAST(strftime('%H', played_at + ${tz}, 'unixepoch') AS INTEGER) AS h, COUNT(*) AS n FROM play_history WHERE played_at > ? GROUP BY h`).bind(since).all(),
-    db.prepare(`${songSelect("COUNT(h.id) AS plays")} JOIN play_history h ON h.song_id = s.id AND h.played_at > ? GROUP BY s.id ORDER BY plays DESC LIMIT 6`).bind(since).all(),
+    db.prepare(`${adminSongSelect("COUNT(h.id) AS plays")} JOIN play_history h ON h.song_id = s.id AND h.played_at > ? GROUP BY s.id ORDER BY plays DESC LIMIT 6`).bind(since).all(),
     db.prepare(`SELECT u.id, u.display_name, u.username, COUNT(*) AS plays, COALESCE(SUM(COALESCE(h.seconds, s.duration)), 0) AS seconds
                   FROM play_history h JOIN users u ON u.id = h.user_id JOIN songs s ON s.id = h.song_id
                  WHERE h.played_at > ? GROUP BY u.id ORDER BY plays DESC LIMIT 6`).bind(since).all(),
@@ -343,6 +343,15 @@ consoleApi.post("/songs/bulk", async (c) => {
     await cleanupOrphans(db, c.env.MUSIC, rows.map((r) => r.cover_key));
     await audit(c, "admin.song.bulk_delete", { type: "song", detail: `${rows.length} songs: ${rows.slice(0, 5).map((r) => r.title).join(", ")}${rows.length > 5 ? "…" : ""}` });
     return c.json({ affected: rows.length });
+  }
+  if (action === "hide" || action === "unhide") {
+    const hide = action === "hide";
+    const { results } = await db
+      .prepare(`UPDATE songs SET hidden_at = ${hide ? "COALESCE(hidden_at, unixepoch())" : "NULL"} WHERE id IN (${marks}) RETURNING title`)
+      .bind(...list)
+      .all<{ title: string }>();
+    await audit(c, `admin.song.${action}`, { type: "song", detail: `${results.length} songs: ${results.slice(0, 5).map((r) => r.title).join(", ")}${results.length > 5 ? "…" : ""}` });
+    return c.json({ affected: results.length });
   }
   if (action === "genre") {
     const { results } = await db.prepare(`UPDATE songs SET genre = ? WHERE id IN (${marks}) RETURNING id`).bind(v || null, ...list).all();

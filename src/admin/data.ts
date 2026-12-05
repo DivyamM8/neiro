@@ -16,6 +16,7 @@ export type Overview = {
 export type AdminSong = Song & {
   uploader: string | null; uploader_username: string | null; file_size: number; mime_type: string;
   has_lyrics: number; has_waveform: number; plays: number; likes: number; in_playlists: number;
+  hidden_at: number | null;
 };
 export type Member = {
   id: number; username: string; display_name: string; role: "admin" | "user"; created_at: number;

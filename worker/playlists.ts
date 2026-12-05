@@ -11,12 +11,12 @@ const MAX_DESC = 300;
 // Up to 4 distinct covers from the first songs, for the 2×2 collage.
 const PLAYLIST_SELECT = `
   SELECT p.id, p.name, p.description, p.created_at, p.updated_at,
-         (SELECT COUNT(*) FROM playlist_songs WHERE playlist_id = p.id) AS song_count,
-         (SELECT COALESCE(SUM(s.duration), 0) FROM playlist_songs ps JOIN songs s ON s.id = ps.song_id WHERE ps.playlist_id = p.id) AS total_duration,
+         (SELECT COUNT(*) FROM playlist_songs ps JOIN visible_songs s ON s.id = ps.song_id WHERE ps.playlist_id = p.id) AS song_count,
+         (SELECT COALESCE(SUM(s.duration), 0) FROM playlist_songs ps JOIN visible_songs s ON s.id = ps.song_id WHERE ps.playlist_id = p.id) AS total_duration,
          (SELECT json_group_array(cover) FROM (
             SELECT DISTINCT COALESCE(s.cover_key, al.cover_key) AS cover
               FROM playlist_songs ps
-              JOIN songs s ON s.id = ps.song_id
+              JOIN visible_songs s ON s.id = ps.song_id
               LEFT JOIN albums al ON al.id = s.album_id
              WHERE ps.playlist_id = p.id AND COALESCE(s.cover_key, al.cover_key) IS NOT NULL
              ORDER BY ps.position LIMIT 4)) AS covers
@@ -107,7 +107,7 @@ async function appendSongs(db: D1Database, playlistId: number | string, songIds:
     db
       .prepare(
         `INSERT INTO playlist_songs (playlist_id, song_id, position)
-         SELECT ?1, id, ?3 FROM songs
+         SELECT ?1, id, ?3 FROM visible_songs
           WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM playlist_songs WHERE playlist_id = ?1 AND song_id = ?2)`,
       )
       .bind(playlistId, songId, (start ?? 0) + i + 1),
@@ -140,12 +140,21 @@ playlists.put("/playlists/:id{[0-9]+}/order", async (c) => {
   const id = c.req.param("id");
   if (!(await owned(c, id))) return c.json({ error: "Playlist not found" }, 404);
   const { entryIds = [] } = await c.req.json<{ entryIds?: number[] }>();
-  const { results } = await c.env.DB.prepare("SELECT id FROM playlist_songs WHERE playlist_id = ?").bind(id).all<{ id: number }>();
-  const existing = new Set(results.map((r) => r.id));
+  // The member only sees entries whose song isn't hidden; hidden ones keep their
+  // relative order and go after the rest, so they come back sensibly when unhidden.
+  const { results } = await c.env.DB.prepare(
+    `SELECT ps.id, s.id IS NOT NULL AS visible FROM playlist_songs ps
+       LEFT JOIN visible_songs s ON s.id = ps.song_id
+      WHERE ps.playlist_id = ? ORDER BY ps.position, ps.id`,
+  )
+    .bind(id)
+    .all<{ id: number; visible: number }>();
+  const existing = new Set(results.filter((r) => r.visible).map((r) => r.id));
   if (entryIds.length !== existing.size || !entryIds.every((e) => existing.has(e)))
     return c.json({ error: "Playlist changed, please reload" }, 409);
+  const order = [...entryIds, ...results.filter((r) => !r.visible).map((r) => r.id)];
   await c.env.DB.batch([
-    ...entryIds.map((entry, i) => c.env.DB.prepare("UPDATE playlist_songs SET position = ? WHERE id = ?").bind(i + 1, entry)),
+    ...order.map((entry, i) => c.env.DB.prepare("UPDATE playlist_songs SET position = ? WHERE id = ?").bind(i + 1, entry)),
     touch(c.env.DB, id),
   ]);
   return c.json({ ok: true });
@@ -171,11 +180,11 @@ playlists.get("/likes/ids", async (c) => {
 
 playlists.put("/likes/:songId{[0-9]+}", async (c) => {
   const res = await c.env.DB.prepare(
-    "INSERT OR IGNORE INTO likes (user_id, song_id) SELECT ?, id FROM songs WHERE id = ?",
+    "INSERT OR IGNORE INTO likes (user_id, song_id) SELECT ?, id FROM visible_songs WHERE id = ?",
   )
     .bind(c.get("user").id, c.req.param("songId"))
     .run();
-  const exists = res.meta.changes || (await c.env.DB.prepare("SELECT 1 FROM songs WHERE id = ?").bind(c.req.param("songId")).first());
+  const exists = res.meta.changes || (await c.env.DB.prepare("SELECT 1 FROM visible_songs WHERE id = ?").bind(c.req.param("songId")).first());
   if (!exists) return c.json({ error: "Song not found" }, 404);
   return c.json({ ok: true });
 });
