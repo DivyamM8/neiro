@@ -46,3 +46,7 @@ Open http://localhost:5173. The first visit asks you to create the admin account
 | `npm run build` | Type-check and build |
 | `npm run lint` | Lint |
 | `npm run deploy` | Build and deploy to Cloudflare |
+
+## License
+
+MIT. See [LICENSE](LICENSE).
