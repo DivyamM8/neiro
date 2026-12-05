@@ -58,7 +58,7 @@ export function Home() {
         {status.length > 0 && <span className="text-sm text-muted">{status.join(" · ")}</span>}
       </div>
 
-      <div className="mt-6 grid gap-5 lg:grid-cols-[1.7fr_1fr] min-[1800px]:grid-cols-[2fr_1fr]">
+      <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] min-[1800px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {deck && <DeckCard song={deck} isCurrent={current?.id === deck.id} queue={played.data ?? songs.data ?? [deck]} />}
         <section className="card rounded-3xl p-5 md:p-6">
           <div className="flex items-center justify-between">

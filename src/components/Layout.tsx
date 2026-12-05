@@ -99,7 +99,7 @@ export function Layout() {
       </header>
       <Announcement />
 
-      <main ref={mainRef} className="relative min-h-0 flex-1 overflow-y-auto">
+      <main ref={mainRef} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
         <div key={location.pathname} className="page-enter mx-auto max-w-[2200px] pb-44 md:pb-40 xl:px-4">
           <Outlet />
         </div>

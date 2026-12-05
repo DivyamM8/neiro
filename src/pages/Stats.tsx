@@ -101,7 +101,7 @@ export function StatsPage() {
                 </Card>
               </div>
 
-              <div className="mt-6 grid gap-6 xl:grid-cols-[3fr_2fr]">
+              <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <Card title="Top songs">
                   <ol className="-mx-2">
                     {stats.topSongs.map((s, i) => (

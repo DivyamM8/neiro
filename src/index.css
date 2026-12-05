@@ -265,3 +265,11 @@ html.console-theme body { background: var(--c-base); }
 .status-ok { color: #3fb950; }
 .status-warn { color: #d29922; }
 .status-bad { color: #f85149; }
+
+/* Grid items may shrink below their content: a long, truncated song title must not
+   stretch its column wider than the screen (it made pages scroll sideways on phones). */
+@layer base {
+  .grid > * {
+    min-width: 0;
+  }
+}
