@@ -40,7 +40,13 @@ async function currentUser(c: Context<AppEnv>): Promise<User | null> {
   if (!row) return null;
   // "Last seen" for the console's sessions view, refreshed at most every 5 minutes.
   if (!row.last_seen || row.last_seen < Date.now() / 1000 - 300) {
-    await c.env.DB.prepare("UPDATE sessions SET last_seen = unixepoch() WHERE id = ?").bind(id).run();
+    // Written in the background so the request doesn't wait for it.
+    const write = c.env.DB.prepare("UPDATE sessions SET last_seen = unixepoch() WHERE id = ?").bind(id).run();
+    try {
+      c.executionCtx.waitUntil(write);
+    } catch {
+      await write;
+    }
   }
   const { last_seen: _ls, ...user } = row;
   return user;
@@ -107,9 +113,12 @@ export async function signupsOpen(db: D1Database) {
  * Live site: when there are no accounts yet, create the admin from the ADMIN_USERNAME /
  * ADMIN_PASSWORD secrets. Returns false if the secrets are missing or invalid.
  */
+let adminExists = false; // once true it stays true, so later requests skip the check
+
 async function ensureAdmin(c: Context<AppEnv>) {
+  if (adminExists) return true;
   const count = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<number>("n");
-  if (count) return true;
+  if (count) return (adminExists = true);
   const username = (c.env.ADMIN_USERNAME ?? "").trim();
   const password = c.env.ADMIN_PASSWORD ?? "";
   if (!username || checkNewAccount(username, password)) return false;
@@ -126,7 +135,8 @@ async function ensureAdmin(c: Context<AppEnv>) {
 auth.get("/status", async (c) => {
   const local = isLocal(c);
   const adminReady = local ? true : await ensureAdmin(c);
-  const count = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<number>("n");
+  // Only localhost has a "create the admin" screen, so only it needs the count.
+  const count = local ? await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<number>("n") : 1;
   const s = await getSettings(c.env.DB);
   return c.json({
     // The "create the admin" screen only exists on your own machine (localhost).

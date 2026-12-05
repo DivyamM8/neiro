@@ -19,17 +19,13 @@ library.get("/songs", async (c) => {
 
 library.get("/songs/:id{[0-9]+}", async (c) => {
   const song = await c.env.DB.prepare(
-    `${SONG_SELECT.replace("s.created_at,", "s.created_at, s.lyrics, s.waveform, al.artist_id AS album_artist_id,")} WHERE s.id = ?`,
+    `${SONG_SELECT.replace("s.created_at,", "s.created_at, s.lyrics, s.waveform, al.artist_id AS album_artist_id, (SELECT name FROM artists WHERE id = al.artist_id) AS album_artist,")} WHERE s.id = ?`,
   )
     .bind(c.req.param("id"))
     .first();
   if (!song) return c.json({ error: "Song not found" }, 404);
-  const albumArtist = song.album_artist_id
-    ? await c.env.DB.prepare("SELECT name FROM artists WHERE id = ?").bind(song.album_artist_id).first<string>("name")
-    : null;
   return c.json({
     ...song,
-    album_artist: albumArtist,
     waveform: song.waveform ? (JSON.parse(song.waveform as string) as number[]) : null,
   });
 });
@@ -52,14 +48,15 @@ library.get("/albums", async (c) => {
 
 library.get("/albums/:id{[0-9]+}", async (c) => {
   const id = c.req.param("id");
-  const album = await c.env.DB.prepare(`${ALBUM_SELECT} WHERE al.id = ?`).bind(id).first();
+  const db = c.env.DB;
+  // One round trip to the database instead of two.
+  const [albumRes, songsRes] = await db.batch([
+    db.prepare(`${ALBUM_SELECT} WHERE al.id = ?`).bind(id),
+    db.prepare(`${SONG_SELECT} WHERE s.album_id = ? ORDER BY s.track_no IS NULL, s.track_no, s.title COLLATE NOCASE`).bind(id),
+  ]);
+  const album = albumRes.results[0];
   if (!album) return c.json({ error: "Album not found" }, 404);
-  const { results: songs } = await c.env.DB.prepare(
-    `${SONG_SELECT} WHERE s.album_id = ? ORDER BY s.track_no IS NULL, s.track_no, s.title COLLATE NOCASE`,
-  )
-    .bind(id)
-    .all();
-  return c.json({ ...album, songs });
+  return c.json({ ...album, songs: songsRes.results });
 });
 
 const ARTIST_SELECT = `
@@ -78,12 +75,14 @@ library.get("/artists", async (c) => {
 
 library.get("/artists/:id{[0-9]+}", async (c) => {
   const id = c.req.param("id");
-  const artist = await c.env.DB.prepare(`${ARTIST_SELECT} WHERE ar.id = ?`).bind(id).first();
-  if (!artist) return c.json({ error: "Artist not found" }, 404);
-  const [albums, songs] = await Promise.all([
-    c.env.DB.prepare(`${ALBUM_SELECT} WHERE al.artist_id = ? ORDER BY al.year DESC, al.title COLLATE NOCASE`).bind(id).all(),
-    c.env.DB.prepare(`${SONG_SELECT} WHERE s.artist_id = ? ORDER BY s.title COLLATE NOCASE`).bind(id).all(),
+  const db = c.env.DB;
+  const [artistRes, albums, songs] = await db.batch([
+    db.prepare(`${ARTIST_SELECT} WHERE ar.id = ?`).bind(id),
+    db.prepare(`${ALBUM_SELECT} WHERE al.artist_id = ? ORDER BY al.year DESC, al.title COLLATE NOCASE`).bind(id),
+    db.prepare(`${SONG_SELECT} WHERE s.artist_id = ? ORDER BY s.title COLLATE NOCASE`).bind(id),
   ]);
+  const artist = artistRes.results[0];
+  if (!artist) return c.json({ error: "Artist not found" }, 404);
   return c.json({ ...artist, albums: albums.results, songs: songs.results });
 });
 

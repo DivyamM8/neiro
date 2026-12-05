@@ -34,7 +34,7 @@ export function AdminControls() {
     <>
       <PageHeader
         title="Site controls"
-        sub="Changes apply to everyone within a few seconds."
+        sub="Changes reach everyone within about 30 seconds."
         actions={dirty && <><Btn onClick={() => setEdits({})}>Discard</Btn><Btn tone="primary" disabled={save.isPending} onClick={() => save.mutate(edits, { onSuccess: () => setEdits({}) })}>Save changes</Btn></>}
       />
       <div className="grid gap-4 xl:grid-cols-2">

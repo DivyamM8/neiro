@@ -9,7 +9,7 @@ import { ApiError } from "./lib/api.ts";
 const queryClient: QueryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 60_000,
+      staleTime: 5 * 60_000, // library data rarely changes; uploads and edits refresh it straight away
       refetchOnWindowFocus: false,
       retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
     },

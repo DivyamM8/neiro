@@ -40,7 +40,7 @@ const DEFAULTS: SiteSettings = {
 let cache: { at: number; value: SiteSettings } | null = null;
 
 export async function getSettings(db: D1Database): Promise<SiteSettings> {
-  if (cache && Date.now() - cache.at < 5000) return cache.value;
+  if (cache && Date.now() - cache.at < 30_000) return cache.value;
   const { results } = await db.prepare("SELECT key, value FROM app_settings").all<{ key: string; value: string }>();
   const raw = new Map(results.map((r) => [r.key, r.value]));
   const s: SiteSettings = { ...DEFAULTS };
