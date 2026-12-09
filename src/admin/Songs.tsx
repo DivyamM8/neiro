@@ -6,6 +6,7 @@ import { EditSongDialog } from "../components/EditSongDialog.tsx";
 import { CheckIcon, EditIcon, EyeIcon, EyeOffIcon, SearchIcon, TrashIcon, UploadIcon } from "../components/icons.tsx";
 import { api } from "../lib/api.ts";
 import { formatDuration, plural } from "../lib/format.ts";
+import { fingerprint } from "../lib/fingerprint.ts";
 import { fetchAndSaveLyrics } from "../lib/lyricsOnline.ts";
 import { toast } from "../lib/toast.ts";
 import { computeWaveform } from "../lib/waveform.ts";
@@ -58,6 +59,36 @@ export function AdminSongs() {
   const clear = () => setSel(new Set());
   const total = (data ?? []).reduce((n, s) => n + s.file_size, 0);
   const hiddenCount = (data ?? []).filter((s) => s.hidden_at).length;
+  const unprinted = (data ?? []).filter((s) => !s.has_hash);
+  const [dupes, setDupes] = useState<{ song: AdminSong; of: { id: number; title: string; artist: string | null } }[] | null>(null);
+
+  /** Songs uploaded before fingerprints existed: download each once, fingerprint it, and spot copies. */
+  async function fingerprintLibrary() {
+    // Oldest first, so the original keeps the fingerprint and later copies are the ones flagged.
+    const list = [...unprinted].sort((a, b) => a.created_at - b.created_at || a.id - b.id);
+    const found: NonNullable<typeof dupes> = [];
+    let failed = 0;
+    for (let i = 0; i < list.length; i++) {
+      setBusy(`Fingerprinting ${i + 1}/${list.length}`);
+      try {
+        const res = await fetch(`/api/stream/${list[i].id}`, { credentials: "same-origin" });
+        if (!res.ok) throw new Error();
+        const r = await api<{ ok: boolean; duplicateOf?: { id: number; title: string; artist: string | null } }>(`/songs/${list[i].id}/hash`, {
+          method: "PUT",
+          json: { hash: await fingerprint(await res.blob()) },
+        });
+        if (r.duplicateOf) found.push({ song: list[i], of: r.duplicateOf });
+      } catch {
+        failed++;
+      }
+    }
+    setBusy(null);
+    setDupes(found);
+    qc.invalidateQueries({ queryKey: ["admin"] });
+    // Select the extra copies so they can be deleted in one click.
+    if (found.length) setSel(new Set(found.map((d) => d.song.id)));
+    toast(`Fingerprinted ${list.length - failed} songs${found.length ? ` · ${plural(found.length, "duplicate")} found and selected` : " · no duplicates"}${failed ? ` · ${failed} couldn't be read` : ""}`);
+  }
   const missing = { lyrics: (data ?? []).filter((s) => !s.has_lyrics).length, wave: (data ?? []).filter((s) => !s.has_waveform).length };
 
   /** Runs a per-song job (lyrics / waveforms) over the selection with live progress. */
@@ -102,6 +133,28 @@ export function AdminSongs() {
           <option value="recent">Newest</option><option value="title">Title</option><option value="plays">Most played</option><option value="likes">Most liked</option><option value="size">Largest</option>
         </select>
       </div>
+
+      {unprinted.some((s) => !dupes?.some((d) => d.song.id === s.id)) && !busy && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+          <div className="min-w-0">
+            <div className="text-sm font-semibold">{plural(unprinted.length, "song")} without a fingerprint</div>
+            <div className="text-xs text-muted">Fingerprint them once so re-uploads of the same file are caught, and copies already in the library are found. Downloads each song once ({mb(unprinted.reduce((n, s) => n + s.file_size, 0))}).</div>
+          </div>
+          <Btn tone="primary" onClick={fingerprintLibrary}>Fingerprint now</Btn>
+        </div>
+      )}
+      {dupes && dupes.length > 0 && (
+        <div className="mb-3 rounded-xl border border-[#d29922]/40 bg-[#d29922]/10 px-4 py-3 text-[13px]">
+          <div className="mb-1 flex items-center justify-between gap-3">
+            <span className="font-semibold status-warn">{plural(dupes.length, "song")} {dupes.length === 1 ? "is an exact copy" : "are exact copies"} of another song (selected below)</span>
+            <button onClick={() => setDupes(null)} className="text-xs text-muted hover:text-ink">Dismiss</button>
+          </div>
+          <ul className="space-y-0.5 text-muted">
+            {dupes.map((d) => <li key={d.song.id}>“{d.song.title}” is the same file as “{d.of.title}”{d.of.artist ? ` by ${d.of.artist}` : ""}</li>)}
+          </ul>
+          <p className="mt-1 text-xs text-muted">Check them, then press Delete in the bar to free the space. The other copy stays.</p>
+        </div>
+      )}
 
       <BulkBar count={sel.size} onClear={clear}>
         {busy ? (

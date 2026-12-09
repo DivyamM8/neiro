@@ -89,6 +89,49 @@ async function resolveCatalogue(db: D1Database, meta: SongMeta) {
 const AUDIO_KEY = /^audio\/[0-9a-f-]{36}\.([a-z0-9]+)$/;
 const COVER_KEY = /^covers\/[0-9a-f]{64}\.(jpg|png|webp|gif)$/;
 
+const HASH = /^[0-9a-f]{64}$/;
+
+type ExistingSong = { id: number; title: string; artist: string | null; hidden: number };
+const findByHash = (db: D1Database, hash: string) =>
+  db
+    .prepare(
+      `SELECT s.id, s.title, ar.name AS artist, s.hidden_at IS NOT NULL AS hidden
+         FROM songs s LEFT JOIN artists ar ON ar.id = s.artist_id WHERE s.content_hash = ?`,
+    )
+    .bind(hash)
+    .first<ExistingSong>();
+
+/** Before uploading: which of these file fingerprints are already in the library? */
+songs.post("/songs/check", async (c) => {
+  const body = await c.req.json<{ hashes?: unknown }>().catch(() => ({ hashes: [] }));
+  const hashes = [...new Set((Array.isArray(body.hashes) ? body.hashes : []).filter((h): h is string => typeof h === "string" && HASH.test(h)))].slice(0, 500);
+  const matches: Record<string, ExistingSong> = {};
+  for (let i = 0; i < hashes.length; i += 90) {
+    const chunk = hashes.slice(i, i + 90);
+    const { results } = await c.env.DB.prepare(
+      `SELECT s.content_hash AS hash, s.id, s.title, ar.name AS artist, s.hidden_at IS NOT NULL AS hidden
+         FROM songs s LEFT JOIN artists ar ON ar.id = s.artist_id
+        WHERE s.content_hash IN (${chunk.map(() => "?").join(",")})`,
+    )
+      .bind(...chunk)
+      .all<ExistingSong & { hash: string }>();
+    for (const { hash, ...song } of results) matches[hash] = song;
+  }
+  return c.json({ matches });
+});
+
+/** Fingerprint a song that was uploaded before fingerprints existed (admin or uploader). */
+songs.put("/songs/:id{[0-9]+}/hash", async (c) => {
+  const id = c.req.param("id");
+  if (!(await canManage(c, id))) return notYours(c);
+  const { hash } = await c.req.json<{ hash?: unknown }>().catch(() => ({ hash: null }));
+  if (typeof hash !== "string" || !HASH.test(hash)) return c.json({ error: "Invalid fingerprint" }, 400);
+  const other = await findByHash(c.env.DB, hash);
+  if (other && String(other.id) !== id) return c.json({ ok: false, duplicateOf: other });
+  await c.env.DB.prepare("UPDATE songs SET content_hash = ? WHERE id = ?").bind(hash, id).run();
+  return c.json({ ok: true });
+});
+
 /** Step 1: PUT the raw audio file. Streams into R2; returns its key. */
 songs.put("/songs/file", async (c) => {
   const ext = (c.req.query("ext") ?? "").toLowerCase();
@@ -129,7 +172,7 @@ songs.put("/songs/cover", async (c) => {
 
 /** Step 3: register the uploaded file as a song. */
 songs.post("/songs", async (c) => {
-  const body = await c.req.json<{ fileKey?: unknown; coverKey?: unknown; meta?: SongMeta }>().catch(() => null);
+  const body = await c.req.json<{ fileKey?: unknown; coverKey?: unknown; contentHash?: unknown; meta?: SongMeta }>().catch(() => null);
   if (!body) return c.json({ error: "Invalid request" }, 400);
   const fileKey = typeof body.fileKey === "string" ? body.fileKey : "";
   const m = AUDIO_KEY.exec(fileKey);
@@ -143,6 +186,16 @@ songs.post("/songs", async (c) => {
   if (!obj || obj.customMetadata?.uploader !== String(user.id)) return c.json({ error: "Uploaded file not found. Try again." }, 404);
   if (await c.env.DB.prepare("SELECT 1 FROM songs WHERE file_key = ?").bind(fileKey).first()) return c.json({ error: "Already added" }, 409);
   const cover = coverKey && (await c.env.MUSIC.head(coverKey)) ? coverKey : null;
+  const contentHash = typeof body.contentHash === "string" && HASH.test(body.contentHash) ? body.contentHash : null;
+
+  // Same file already in the library: drop the upload instead of storing it twice.
+  const already = async () => (contentHash ? await findByHash(c.env.DB, contentHash) : null);
+  const dup = await already();
+  if (dup) {
+    await c.env.MUSIC.delete(fileKey);
+    await cleanupOrphans(c.env.DB, c.env.MUSIC, [cover]);
+    return c.json({ error: "Already in neiro", existing: dup }, 409);
+  }
 
   const title = str(meta.title) || "Untitled";
   try {
@@ -152,8 +205,8 @@ songs.post("/songs", async (c) => {
     }
     const duration = typeof meta.duration === "number" && meta.duration > 0 ? meta.duration : null;
     const song = await c.env.DB.prepare(
-      `INSERT INTO songs (title, artist_id, album_id, genre, track_no, duration, file_key, file_size, mime_type, lyrics, cover_key, waveform, uploaded_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO songs (title, artist_id, album_id, genre, track_no, duration, file_key, file_size, mime_type, lyrics, cover_key, waveform, uploaded_by, content_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     )
       .bind(
         title,
@@ -169,6 +222,7 @@ songs.post("/songs", async (c) => {
         cover,
         cleanWaveform(meta.waveform),
         user.id,
+        contentHash,
       )
       .first<{ id: number }>();
     await audit(c, "song.upload", { type: "song", id: song!.id, detail: `${title}${meta.artist ? ` · ${str(meta.artist)}` : ""}` });
@@ -177,6 +231,9 @@ songs.post("/songs", async (c) => {
     // Don't leave an orphaned file in storage if the database write failed.
     await c.env.MUSIC.delete(fileKey);
     await cleanupOrphans(c.env.DB, c.env.MUSIC, [cover]);
+    // Two uploads of the same file racing each other: the unique index stopped the second.
+    const raced = await already();
+    if (raced) return c.json({ error: "Already in neiro", existing: raced }, 409);
     throw err;
   }
 });

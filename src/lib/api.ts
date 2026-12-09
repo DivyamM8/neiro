@@ -1,14 +1,17 @@
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** The server's JSON reply, for errors that carry extra details. */
+  body?: Record<string, unknown>;
+  constructor(message: string, status: number, body?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.body = body;
   }
 }
 
 async function errorFrom(res: Response) {
-  const body = (await res.json().catch(() => ({}))) as { error?: string };
-  return new ApiError(body.error ?? `Request failed (${res.status})`, res.status);
+  const body = (await res.json().catch(() => ({}))) as { error?: string } & Record<string, unknown>;
+  return new ApiError(body.error ?? `Request failed (${res.status})`, res.status, body);
 }
 
 export async function api<T>(path: string, init?: Omit<RequestInit, "body"> & { json?: unknown }): Promise<T> {

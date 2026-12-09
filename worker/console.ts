@@ -54,7 +54,7 @@ consoleApi.get("/overview", async (c) => {
 /** Every song with who uploaded it, plays, likes and file details. */
 consoleApi.get("/songs", async (c) => {
   const { results } = await c.env.DB.prepare(
-    `${adminSongSelect(`u.display_name AS uploader, u.username AS uploader_username, s.file_size, s.mime_type, s.hidden_at,
+    `${adminSongSelect(`u.display_name AS uploader, u.username AS uploader_username, s.file_size, s.mime_type, s.hidden_at, (s.content_hash IS NOT NULL) AS has_hash,
                    (s.lyrics IS NOT NULL AND s.lyrics <> '') AS has_lyrics, (s.waveform IS NOT NULL) AS has_waveform,
                    (SELECT COUNT(*) FROM play_history WHERE song_id = s.id) AS plays,
                    (SELECT COUNT(*) FROM likes WHERE song_id = s.id) AS likes,

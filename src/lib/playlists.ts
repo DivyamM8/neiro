@@ -3,7 +3,7 @@ import { api } from "./api.ts";
 import { toast } from "./toast.ts";
 import type { Playlist, PlaylistDetail, Song } from "./types.ts";
 
-export const usePlaylists = () => useQuery({ queryKey: ["playlists"], queryFn: () => api<Playlist[]>("/playlists") });
+export const usePlaylists = (enabled = true) => useQuery({ queryKey: ["playlists"], queryFn: () => api<Playlist[]>("/playlists"), enabled });
 export const usePlaylist = (id: string) =>
   useQuery({ queryKey: ["playlist", id], queryFn: () => api<PlaylistDetail>(`/playlists/${id}`) });
 
