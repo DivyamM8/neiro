@@ -4,6 +4,8 @@ import { useChangePassword, useUpdateAccount } from "../lib/social.ts";
 import { CheckIcon, MoonIcon, PlayIcon, SunIcon } from "../components/icons.tsx";
 import { ACCENTS, setAccent, setTheme, useAccent, useTheme } from "../lib/theme.ts";
 import { openEq, useEq } from "../player/eq.ts";
+import { toggleAutoplay } from "../player/engine.ts";
+import { usePlayer } from "../player/store.ts";
 
 /** `admin`: the admin console version (no equalizer: the admin account doesn't listen). */
 export function SettingsPage({ admin = false }: { admin?: boolean }) {
@@ -42,6 +44,8 @@ export function SettingsPage({ admin = false }: { admin?: boolean }) {
           Save
         </button>
       </form>
+
+      {!admin && <AutoplaySetting />}
 
       {!admin && (
       <section className="mt-6 flex items-center justify-between gap-4 rounded-lg bg-elevated/60 p-5">
@@ -165,3 +169,25 @@ function Appearance() {
 }
 
 const PREVIEW_WAVE = [40, 62, 78, 55, 90, 70, 84, 60, 95, 72, 58, 80, 66, 88, 52, 74, 92, 64, 50, 76, 86, 58, 44, 68];
+
+function AutoplaySetting() {
+  const on = usePlayer((s) => s.autoplay);
+  return (
+    <section className="mt-6 flex items-center justify-between gap-4 rounded-lg bg-elevated/60 p-5">
+      <div>
+        <h2 className="font-bold">Autoplay</h2>
+        <p className="mt-1 text-xs text-muted">When your album, playlist or queue ends, keep playing similar songs from the library. Saved per device.</p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label="Autoplay"
+        onClick={toggleAutoplay}
+        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${on ? "bg-accent" : "bg-line"}`}
+      >
+        <span className={`absolute top-1 size-5 rounded-full bg-white shadow transition-all ${on ? "left-6" : "left-1"}`} />
+      </button>
+    </section>
+  );
+}

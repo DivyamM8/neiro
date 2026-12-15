@@ -26,6 +26,8 @@ type PlayerState = {
   muted: boolean;
   shuffle: boolean;
   repeat: RepeatMode;
+  /** When the queue runs out, keep going with similar songs from the library. */
+  autoplay: boolean;
   error: string | null;
   /** Full-screen "Now playing" view is open. */
   expanded: boolean;
@@ -46,6 +48,7 @@ export const usePlayer = create<PlayerState>(() => ({
   muted: false,
   shuffle: false,
   repeat: "off",
+  autoplay: true,
   error: null,
   expanded: false,
 }));

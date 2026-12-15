@@ -86,6 +86,62 @@ function load(song: Song, autoplay: boolean, startAt = 0) {
   updateMediaSession(song);
   if (autoplay) void play();
   persist();
+  void topUpQueue();
+}
+
+// ---- Autoplay: keep the music going when the queue runs out ----------------
+// While the last song of the queue plays, similar songs from the library are appended,
+// so the next one is ready (and starts even with the phone locked) when it ends.
+
+const AUTOPLAY_BATCH = 20;
+let toppingUp: Promise<boolean> | null = null;
+
+const queueEnding = () => {
+  const { upNext, queue, index, repeat, autoplay, current } = get();
+  return autoplay && repeat === "off" && !!current && !upNext.length && index + 1 >= queue.length;
+};
+
+/** Appends songs to the queue if it's about to run out. Resolves true if songs were added. */
+function topUpQueue(): Promise<boolean> {
+  if (!queueEnding()) return Promise.resolve(false);
+  toppingUp ??= (async () => {
+    try {
+      const library = await api<Song[]>("/songs");
+      if (!queueEnding()) return false; // the user changed the queue meanwhile
+      const { queue, current } = get();
+      const seed = current!;
+      const recent = new Set([...queue.slice(-50), seed].map((s) => s.id));
+      let pool = library.filter((s) => !recent.has(s.id));
+      // Small library, everything already played: start over (anything but this song).
+      if (!pool.length) pool = library.filter((s) => s.id !== seed.id);
+      if (!pool.length) return false;
+      // Same artist / album / genre first, then the rest, each group in random order.
+      const score = (s: Song) =>
+        (s.artist_id && s.artist_id === seed.artist_id ? 3 : 0) +
+        (s.album_id && s.album_id === seed.album_id ? 2 : 0) +
+        (s.genre && seed.genre && s.genre.toLowerCase() === seed.genre.toLowerCase() ? 2 : 0);
+      const picks = shuffled(pool)
+        .map((s) => ({ s, k: score(s) }))
+        .sort((a, b) => b.k - a.k)
+        .slice(0, AUTOPLAY_BATCH)
+        .map((x) => x.s);
+      // If the user is on the very last song, add after it; otherwise just extend the end.
+      set({ queue: [...get().queue, ...picks], originalQueue: [...get().originalQueue, ...picks] });
+      persist();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      toppingUp = null;
+    }
+  })();
+  return toppingUp;
+}
+
+export function toggleAutoplay() {
+  set({ autoplay: !get().autoplay });
+  persist();
+  void topUpQueue();
 }
 
 export async function play() {
@@ -137,7 +193,21 @@ export function next(auto = false) {
     set({ index: 0 });
     return load(queue[0], true);
   }
-  // End of queue: stop, rewound to the start of the last song.
+  // End of queue: autoplay adds more songs (usually already done while this one played).
+  if (queueEnding()) {
+    void topUpQueue().then((added) => {
+      const { queue, index } = get();
+      if (added && index + 1 < queue.length) {
+        set({ index: index + 1 });
+        load(queue[index + 1], true);
+      } else if (auto) {
+        audio.currentTime = 0;
+        set({ isPlaying: false, currentTime: 0 });
+      }
+    });
+    return;
+  }
+  // Nothing more to play: stop, rewound to the start of the last song.
   if (auto) {
     audio.currentTime = 0;
     set({ isPlaying: false, currentTime: 0 });
@@ -199,6 +269,7 @@ export function cycleRepeat() {
   const order: RepeatMode[] = ["off", "all", "one"];
   set({ repeat: order[(order.indexOf(get().repeat) + 1) % order.length] });
   persist();
+  void topUpQueue();
 }
 
 export function playNext(song: Song) {
@@ -216,6 +287,7 @@ export function addToQueue(song: Song) {
 export function removeFromUpNext(i: number) {
   set({ upNext: get().upNext.filter((_, j) => j !== i) });
   persist();
+  void topUpQueue();
 }
 
 /** Jump to a song in the main queue (from the queue page). */
@@ -369,6 +441,7 @@ function persist() {
         muted: s.muted,
         shuffle: s.shuffle,
         repeat: s.repeat,
+        autoplay: s.autoplay,
         // So a reload continues the same play instead of counting it again.
         play: s.current ? { songId: s.current.id, listened, counted, historyId } : null,
       }),
